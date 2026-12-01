@@ -73,12 +73,12 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
-# --- ФУНКЦИЯ SHAZAM (ЧЕРЕЗ API) ---
+# --- ФУНКЦИЯ SHAZAM (ЧЕРЕЗ НОВЫЙ API) ---
 def shazam_recognize_api(file_path):
     url = f"https://amp.shazam.com/discovery/v5/ru/RU/android/-/tag/{uuid.uuid4()}"
     
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "Content-Type": "application/octet-stream"
     }
     
@@ -86,7 +86,12 @@ def shazam_recognize_api(file_path):
         with open(file_path, 'rb') as f:
             data = f.read()
         
-        response = requests.post(url, headers=headers, data=data, timeout=10)
+        response = requests.post(url, headers=headers, data=data, timeout=15)
+        
+        # Если ответ не JSON, выводим первые 100 символов для дебага
+        if "application/json" not in response.headers.get("Content-Type", ""):
+            return f"❌ Ошибка Shazam: сервер вернул неверный формат. (Код: {response.status_code})"
+            
         result = response.json()
         
         if "track" in result:
@@ -173,20 +178,26 @@ def get_speed_menu():
 def register_handlers(bot):
     database.init_db()
 
-    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ТРЕКОВ ЧЕРЕЗ ITUNES) ======
+    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ТРЕКОВ ЧЕРЕЗ DEEZER С ЗАГОЛОВКАМИ) ======
     @bot.inline_handler(func=lambda query: len(query.query) > 2)
     def inline_search(query):
         search_term = query.query
-        url = f"https://itunes.apple.com/search?term={urllib.parse.quote(search_term)}&entity=song&limit=5"
+        url = f"https://api.deezer.com/search?q={urllib.parse.quote(search_term)}&limit=5"
+        
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept": "application/json"
+        }
+        
         try:
-            response = requests.get(url, timeout=10)
+            response = requests.get(url, headers=headers, timeout=10)
             data = response.json()
             
             results = []
-            for i, track in enumerate(data.get('results', [])):
-                title = track.get('trackName', 'Unknown')
-                artist = track.get('artistName', 'Unknown')
-                preview_url = track.get('previewUrl', '')
+            for i, track in enumerate(data.get('data', [])):
+                title = track.get('title', 'Unknown')
+                artist = track.get('artist', {}).get('name', 'Unknown')
+                preview_url = track.get('preview', '')
                 
                 if preview_url:
                     results.append(types.InlineQueryResultAudio(
