@@ -5,6 +5,8 @@ import os
 import uuid
 import imageio_ffmpeg
 import database
+import asyncio
+from shazamio import Shazam
 
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 TEMP_DIR = "temp_audio"
@@ -13,7 +15,6 @@ os.makedirs(TEMP_DIR, exist_ok=True)
 user_data = {}
 
 # --- ФИЛЬТРЫ ---
-# 1. Обычный басбуст
 EQ_FILTER_OLD = (
     "equalizer=f=50:t=q:w=1.5:g=20, "
     "equalizer=f=120:t=q:w=1.2:g=14, "
@@ -21,7 +22,6 @@ EQ_FILTER_OLD = (
     "equalizer=f=4000:t=q:w=1.0:g=-3"
 )
 
-# 2. Анаболик (Идеален, не трогаем)
 EQ_FILTER_ANABOLIC = (
     "equalizer=f=50:t=q:w=1.5:g=10, "
     "equalizer=f=120:t=q:w=1.2:g=6, "
@@ -31,13 +31,12 @@ EQ_FILTER_ANABOLIC = (
     "alimiter=limit=1.0"
 )
 
-# 3. CRUSH (Без дисторшна, только фильтр и ломаная пластинка)
 EQ_FILTER_CRUSH = (
-    "equalizer=f=60:t=q:w=1.0:g=4, "       # Легкий бас
-    "equalizer=f=200:t=q:w=1.0:g=-5, "     # Убираем бубнение
-    "lowpass=f=2500:p=2, "                 # Low pass 12 (срез на 2500 Гц)
-    "equalizer=f=2500:t=q:w=5:g=4, "       # Имитация RESONANCE
-    "acrusher=level_in=1:level_out=1:bits=6:mode=log:aa=1, " # Ломает звук
+    "equalizer=f=60:t=q:w=1.0:g=4, "
+    "equalizer=f=200:t=q:w=1.0:g=-5, "
+    "lowpass=f=2500:p=2, "
+    "equalizer=f=2500:t=q:w=5:g=4, "
+    "acrusher=level_in=1:level_out=1:bits=6:mode=log:aa=1, "
     "alimiter=limit=1.0"
 )
 
@@ -54,7 +53,6 @@ def get_processing_filter(mode, bass_type, volume):
         elif mode == "super_slowed": return "asetrate=44100*0.70,aresample=44100"
         elif mode == "super_speedup": return "asetrate=44100*1.35,aresample=44100"
     
-    # Выбор баса
     if bass_type == "anabolic":
         base_filter = EQ_FILTER_ANABOLIC
     elif bass_type == "crush":
@@ -62,7 +60,6 @@ def get_processing_filter(mode, bass_type, volume):
     else:
         base_filter = EQ_FILTER_OLD
     
-    # Скорости
     if mode == "normal": speed_filter = ""
     elif mode == "slowed": speed_filter = "asetrate=44100*0.85,aresample=44100,"
     elif mode == "speedup": speed_filter = "asetrate=44100*1.15,aresample=44100,"
@@ -74,6 +71,17 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
+# --- ФУНКЦИЯ SHAZAM ---
+async def shazam_recognize(file_path):
+    shazam = Shazam()
+    try:
+        out = await shazam.recognize(file_path)
+        await shazam.close()
+        return out
+    except Exception as e:
+        print(f"Shazam error: {e}")
+        return None
+
 # --- ИНТЕРФЕЙС ---
 
 def get_main_menu():
@@ -81,6 +89,7 @@ def get_main_menu():
     markup.add(
         types.InlineKeyboardButton("🎵 Загрузить трек", callback_data="menu_process"),
         types.InlineKeyboardButton("⭐ Моё избранное", callback_data="menu_favs"),
+        types.InlineKeyboardButton("🔍 Shazam", callback_data="menu_shazam"),
         types.InlineKeyboardButton("🎚 Только громче", callback_data="preset_volume"),
         types.InlineKeyboardButton("⏱ Только скорость", callback_data="preset_speed")
     )
@@ -118,7 +127,7 @@ def register_handlers(bot):
     def start_message(message):
         bot.send_message(
             message.chat.id, 
-            "Привет! 🎧 Я бот для создания мощных ремиксов.\n\n"
+            "Привет! 🎧 Я бот для создания мощных ремиксов и поиска треков.\n\n"
             "Выбери действие или просто отправь мне трек/видео!", 
             reply_markup=get_main_menu()
         )
@@ -141,6 +150,21 @@ def register_handlers(bot):
     @bot.callback_query_handler(func=lambda call: call.data == "menu_process")
     def process_menu(call):
         bot.edit_message_text("Просто отправь мне аудио или видео файл в чат!", chat_id=call.message.chat.id, message_id=call.message.message_id, reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main")))
+
+    # --- SHAZAM КНОПКА ---
+    @bot.callback_query_handler(func=lambda call: call.data == "menu_shazam")
+    def shazam_menu(call):
+        chat_id = call.message.chat.id
+        user_data[chat_id] = {"state": "waiting_shazam"}
+        bot.edit_message_text(
+            "🔍 **Shazam**\n\n"
+            "Отправь мне аудио или видео, и я попробую найти трек!\n\n"
+            "Я вырежу 12 секунд из середины и отправлю в Shazam.",
+            chat_id=chat_id,
+            message_id=call.message.message_id,
+            parse_mode='Markdown',
+            reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main"))
+        )
 
     @bot.callback_query_handler(func=lambda call: call.data.startswith('preset_'))
     def handle_preset(call):
@@ -185,6 +209,70 @@ def register_handlers(bot):
         with open(input_path, 'wb') as new_file:
             new_file.write(downloaded_file)
             
+        # --- ЛОГИКА SHAZAM ---
+        current_state = user_data.get(message.chat.id, {}).get("state")
+        if current_state == "waiting_shazam":
+            bot.edit_message_text("🔍 Ищу трек в Shazam...", chat_id=message.chat.id, message_id=msg.message_id)
+            
+            shazam_input = os.path.join(TEMP_DIR, f"shazam_in_{uuid.uuid4()}.wav")
+            
+            # Вырезаем 12 секунд с 30-й секунды (или с середины, если трек короче)
+            command = [
+                FFMPEG_PATH, '-y', '-i', input_path,
+                '-ss', '00:00:30', '-t', '12',
+                '-ac', '1', '-ar', '44100',
+                shazam_input
+            ]
+            try:
+                subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            except:
+                # Если трек короче 30 секунд, берем с начала
+                command = [
+                    FFMPEG_PATH, '-y', '-i', input_path,
+                    '-t', '12',
+                    '-ac', '1', '-ar', '44100',
+                    shazam_input
+                ]
+                subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            
+            try:
+                result = asyncio.run(shazam_recognize(shazam_input))
+                
+                if result and 'track' in result:
+                    track = result['track']
+                    title = track.get('title', 'Unknown')
+                    artist = track.get('subtitle', 'Unknown')
+                    bot.edit_message_text(
+                        f"✅ **Найдено!**\n\n"
+                        f"🎵 **{title}**\n"
+                        f"🎤 {artist}",
+                        chat_id=message.chat.id,
+                        message_id=msg.message_id,
+                        parse_mode='Markdown',
+                        reply_markup=get_main_menu()
+                    )
+                else:
+                    bot.edit_message_text(
+                        "❌ Не удалось распознать трек.\n"
+                        "Попробуй другой фрагмент или более чистый звук.",
+                        chat_id=message.chat.id,
+                        message_id=msg.message_id,
+                        reply_markup=get_main_menu()
+                    )
+            except Exception as e:
+                bot.edit_message_text(
+                    f"❌ Ошибка Shazam: {str(e)[:100]}",
+                    chat_id=message.chat.id,
+                    message_id=msg.message_id,
+                    reply_markup=get_main_menu()
+                )
+            finally:
+                if os.path.exists(input_path): os.remove(input_path)
+                if os.path.exists(shazam_input): os.remove(shazam_input)
+                if message.chat.id in user_data: del user_data[message.chat.id]
+            return
+        
+        # --- ОБЫЧНЫЙ РЕМИКС ---
         original_name = "Remix"
         if message.audio and message.audio.title:
             original_name = message.audio.title
