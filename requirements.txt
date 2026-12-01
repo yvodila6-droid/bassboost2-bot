@@ -1,4 +1,4 @@
 pyTelegramBotAPI
 imageio-ffmpeg
 shazamio
-yt-dlp
+requests
