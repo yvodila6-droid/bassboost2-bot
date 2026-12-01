@@ -85,16 +85,27 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
-# --- КРАСИВЫЕ ШРИФТЫ (Рандом) ---
+# --- КРАСИВЫЕ ШРИФТЫ (Теперь с поддержкой русского) ---
 def stylize_text(text):
-    # Наборы символов для "красивого" шрифта
-    styles = [
+    # Наборы для английских букв
+    eng_styles = [
         str.maketrans("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", "ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ"),
         str.maketrans("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", "αβ¢∂єfgнιנкℓмησρqяѕтυνωχуzαβ¢∂єfgнιנкℓмησρqяѕтυνωχуz"),
         str.maketrans("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", "ąცƈɖɛʄɠɧıʝƙƖɱŋơ℘ყཞʂɬų۷ῳҳყʑąცƈɖɛʄɠɧıʝƙƖɱŋơ℘ყཞʂɬų۷ῳҳყʑ")
     ]
-    style = random.choice(styles)
-    return text.translate(style)
+    
+    # Набор для русских букв (заменяем на похожие стильные символы)
+    rus_style = str.maketrans(
+        "абвгдеёжзийклмнопрстуфхцчшщъыьэюяАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ",
+        "αбвгдєёжзийкλмнσρяcтyфχцчшщъыьэюяαБВГДЄЁЖЗИЙКΛМНσΡЯCТYФΧЦЧШЩЪЫЬЭЮЯ"
+    )
+    
+    # Выбираем случайный стиль для английских букв
+    style = random.choice(eng_styles)
+    
+    # Применяем английский стиль, затем русский
+    result = text.translate(style).translate(rus_style)
+    return result
 
 # --- АНИМАЦИЯ ---
 def animate_waiting(bot, chat_id, message_id, stop_event):
@@ -120,7 +131,7 @@ def animate_waiting(bot, chat_id, message_id, stop_event):
             pass
         i += 1
         if i > bar_length:
-            i = bar_length # Застываем на 100% перед отправкой
+            i = bar_length
         time.sleep(0.5)
 
 # --- ИНТЕРФЕЙС ---
