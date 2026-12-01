@@ -1,3 +1,4 @@
 pyTelegramBotAPI
 imageio-ffmpeg
 requests
+yt-dlp

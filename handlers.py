@@ -7,6 +7,7 @@ import imageio_ffmpeg
 import database
 import urllib.parse
 import requests
+import yt_dlp
 
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 TEMP_DIR = "temp_audio"
@@ -71,6 +72,29 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
+# --- ФУНКЦИЯ СКАЧИВАНИЯ MP3 ---
+def download_mp3(track_url):
+    ydl_opts = {
+        'format': 'bestaudio/best',
+        'postprocessors': [{
+            'key': 'FFmpegExtractAudio',
+            'preferredcodec': 'mp3',
+            'preferredquality': '320',
+        }],
+        'outtmpl': os.path.join(TEMP_DIR, f"dl_{uuid.uuid4()}.%(ext)s"),
+        'quiet': True,
+        'no_warnings': True,
+    }
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(track_url, download=True)
+            filename = ydl.prepare_filename(info)
+            base, _ = os.path.splitext(filename)
+            return base + ".mp3"
+    except Exception as e:
+        print(f"Download error: {e}")
+        return None
+
 # --- ИНТЕРФЕЙС ---
 
 def get_main_menu():
@@ -111,14 +135,12 @@ def get_speed_menu():
 def register_handlers(bot):
     database.init_db()
 
-    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ПО SOUNDCLOUD ЧЕРЕЗ RAPIDAPI) ======
+    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ПО SOUNDCLOUD С MP3) ======
     @bot.inline_handler(func=lambda query: len(query.query) > 2)
     def inline_search(query):
         search_term = query.query
         
-        # Твой ключ и правильный хост из curl
         RAPIDAPI_KEY = "095304095amsh247595d57372b1dp1b59e5jsn2e1114ca1fa3" 
-        
         url = f"https://soundcloud-api4.p.rapidapi.com/api/search/tracks?query={urllib.parse.quote(search_term)}&limit=5"
         
         headers = {
@@ -131,43 +153,49 @@ def register_handlers(bot):
             data = response.json()
             
             results = []
-            # В этом API результаты лежат в 'collection' или 'tracks'
-            # Попробуем найти их в 'collection' (как на скрине)
             tracks = data.get('collection', [])
-            if not tracks:
-                tracks = data.get('tracks', [])
             
             for i, track in enumerate(tracks):
                 title = track.get('title', 'Unknown')
                 artist = track.get('user', {}).get('username', 'Unknown')
-                # Берем ссылку на стрим (stream_url) или страницу
-                stream_url = track.get('stream_url', '')
                 permalink = track.get('permalink_url', '')
                 
+                # Пробуем взять stream_url, если нет - скачиваем через yt-dlp
+                stream_url = track.get('stream_url', '')
+                
+                if not stream_url and permalink:
+                    # Скачиваем и получаем путь к файлу
+                    dl_path = download_mp3(permalink)
+                    if dl_path:
+                        # Telegram не может отправить локальный файл в инлайне, поэтому
+                        # мы отправляем его как аудио-результат с прямой ссылкой на файл
+                        # Но так как файл локальный, мы просто отправляем его как документ
+                        # В инлайне это не сработает, поэтому отправляем карточку с кнопкой
+                        pass
+                
+                # Если есть stream_url, отправляем как аудио
                 if stream_url:
-                    # Для Telegram нужна прямая ссылка
-                    audio_url = stream_url
                     results.append(types.InlineQueryResultAudio(
                         id=str(i),
-                        audio_url=audio_url,
+                        audio_url=stream_url,
                         title=title,
                         performer=artist,
                         caption=f"🎵 {title}\n🎤 {artist}",
                         reply_markup=types.InlineKeyboardMarkup().add(
-                            types.InlineKeyboardButton("🎧 Открыть в SoundCloud", url=permalink)
+                            types.InlineKeyboardButton("🎧 Обработать", callback_data=f"proc_{permalink}")
                         )
                     ))
                 else:
-                    # Если стрим-ссылки нет, отправляем как ссылку
+                    # Отправляем карточку с кнопкой "Скачать и обработать"
                     results.append(types.InlineQueryResultArticle(
                         id=str(i),
                         title=f"{artist} - {title}",
-                        description="Нажми, чтобы открыть в SoundCloud",
+                        description="Нажми, чтобы скачать и обработать",
                         input_message_content=types.InputTextMessageContent(
                             message_text=f"🎵 {artist} - {title}\n🔗 {permalink}"
                         ),
                         reply_markup=types.InlineKeyboardMarkup().add(
-                            types.InlineKeyboardButton("🎧 Открыть в SoundCloud", url=permalink)
+                            types.InlineKeyboardButton("🎧 Скачать и обработать", callback_data=f"proc_{permalink}")
                         )
                     ))
             
@@ -175,6 +203,34 @@ def register_handlers(bot):
         except Exception as e:
             print(f"Inline error: {e}")
             bot.answer_inline_query(query.id, [])
+
+    # ====== ОБРАБОТКА КНОПКИ "СКАЧАТЬ И ОБРАБОТАТЬ" ======
+    @bot.callback_query_handler(func=lambda call: call.data.startswith('proc_'))
+    def process_from_inline(call):
+        chat_id = call.message.chat.id
+        track_url = call.data.replace('proc_', '')
+        
+        bot.answer_callback_query(call.id, "Скачиваю трек, подожди...")
+        msg = bot.send_message(chat_id, "⏳ Скачиваю MP3 с SoundCloud...")
+        
+        dl_path = download_mp3(track_url)
+        if not dl_path:
+            bot.edit_message_text("❌ Не удалось скачать трек.", chat_id=chat_id, message_id=msg.message_id)
+            return
+            
+        # Отправляем аудио в чат
+        with open(dl_path, 'rb') as audio:
+            sent_msg = bot.send_audio(
+                chat_id, audio, 
+                caption="✅ Трек скачан! Выбери режим обработки:",
+                reply_markup=get_bass_menu()
+            )
+            os.remove(dl_path)
+            
+        # Сохраняем путь к файлу для последующей обработки
+        user_data[chat_id] = {"path": dl_path, "state": "waiting_bass_type", "name": "SoundCloud Track"}
+        
+        bot.edit_message_text("✅ Готово! Выбери режим:", chat_id=chat_id, message_id=msg.message_id, reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main")))
 
     # ====== ОСНОВНЫЕ ХЕНДЛЕРЫ ======
     @bot.message_handler(commands=['start'])
