@@ -72,34 +72,26 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
-# --- ПАРСИНГ SOUNDCLOUD (БЕЗ API) ---
-def parse_soundcloud(query):
-    url = f"https://soundcloud.com/search/sounds?q={urllib.parse.quote(query)}"
+# --- ПАРСИНГ SOUNDCLOUD ДЛЯ ПОЛУЧЕНИЯ MP3 ---
+def get_mp3_url(track_url):
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     }
     try:
-        response = requests.get(url, headers=headers, timeout=10)
+        response = requests.get(track_url, headers=headers, timeout=15)
         html = response.text
         
-        # Ищем ссылки на треки в HTML (простой парсинг)
-        # SoundCloud отдает JSON внутри HTML, но для простоты ищем ссылки
-        pattern = r'href="(/[^/]+/[^/]+)"'
-        matches = re.findall(pattern, html)
-        
-        # Фильтруем и убираем дубликаты
-        tracks = []
-        seen = set()
-        for m in matches:
-            if m.count('/') == 2 and not m.startswith('/search') and not m.startswith('/you'):
-                if m not in seen:
-                    seen.add(m)
-                    tracks.append(m)
-        
-        return tracks[:5]  # Возвращаем первые 5
+        # Ищем stream_url в JSON внутри HTML
+        # SoundCloud хранит его в виде "stream_url":"https://..."
+        match = re.search(r'"stream_url":"(https://[^"]+)"', html)
+        if match:
+            stream_url = match.group(1)
+            return stream_url
+        else:
+            return None
     except Exception as e:
         print(f"Parse error: {e}")
-        return []
+        return None
 
 # --- ИНТЕРФЕЙС ---
 
@@ -141,31 +133,77 @@ def get_speed_menu():
 def register_handlers(bot):
     database.init_db()
 
-    # ====== ИНЛАЙН РЕЖИМ (ПАРСИНГ SOUNDCLOUD) ======
+    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ПО SOUNDCLOUD) ======
     @bot.inline_handler(func=lambda query: len(query.query) > 2)
     def inline_search(query):
         search_term = query.query
-        tracks = parse_soundcloud(search_term)
-        
-        results = []
-        for i, track_path in enumerate(tracks):
-            full_url = f"https://soundcloud.com{track_path}"
-            # Формируем название из ссылки (заменяем дефисы на пробелы)
-            title = track_path.split('/')[-1].replace('-', ' ').title()
+        # Используем поиск через SoundCloud (простой парсинг)
+        url = f"https://soundcloud.com/search/sounds?q={urllib.parse.quote(search_term)}"
+        headers = {"User-Agent": "Mozilla/5.0"}
+        try:
+            response = requests.get(url, headers=headers, timeout=10)
+            html = response.text
+            # Ищем ссылки на треки
+            pattern = r'href="(/[^/]+/[^/]+)"'
+            matches = re.findall(pattern, html)
+            tracks = []
+            seen = set()
+            for m in matches:
+                if m.count('/') == 2 and not m.startswith('/search'):
+                    if m not in seen:
+                        seen.add(m)
+                        tracks.append(m)
             
-            results.append(types.InlineQueryResultArticle(
-                id=str(i),
-                title=title,
-                description="Нажми, чтобы открыть в SoundCloud",
-                input_message_content=types.InputTextMessageContent(
-                    message_text=f"🎵 {title}\n🔗 {full_url}"
-                ),
-                reply_markup=types.InlineKeyboardMarkup().add(
-                    types.InlineKeyboardButton("🎧 Открыть в SoundCloud", url=full_url)
-                )
-            ))
+            results = []
+            for i, track_path in enumerate(tracks[:5]):
+                full_url = f"https://soundcloud.com{track_path}"
+                title = track_path.split('/')[-1].replace('-', ' ').title()
+                
+                results.append(types.InlineQueryResultArticle(
+                    id=str(i),
+                    title=title,
+                    description="Нажми, чтобы скачать и обработать",
+                    input_message_content=types.InputTextMessageContent(
+                        message_text=f"🎵 {title}\n🔗 {full_url}"
+                    ),
+                    reply_markup=types.InlineKeyboardMarkup().add(
+                        types.InlineKeyboardButton("🎧 Скачать и обработать", callback_data=f"dl_{full_url}")
+                    )
+                ))
+            
+            bot.answer_inline_query(query.id, results, cache_time=5)
+        except Exception as e:
+            print(f"Inline error: {e}")
+            bot.answer_inline_query(query.id, [])
+
+    # ====== СКАЧИВАНИЕ ЧЕРЕЗ ПАРСИНГ ======
+    @bot.callback_query_handler(func=lambda call: call.data.startswith('dl_'))
+    def download_and_process(call):
+        chat_id = call.message.chat.id
+        track_url = call.data.replace('dl_', '')
         
-        bot.answer_inline_query(query.id, results, cache_time=5)
+        msg = bot.send_message(chat_id, "⏳ Ищу прямую ссылку на MP3...")
+        
+        mp3_url = get_mp3_url(track_url)
+        if not mp3_url:
+            bot.edit_message_text("❌ Не удалось получить ссылку на MP3. Попробуй другой трек.", chat_id=chat_id, message_id=msg.message_id)
+            return
+            
+        bot.edit_message_text("⏳ Скачиваю MP3...", chat_id=chat_id, message_id=msg.message_id)
+        
+        # Скачиваем MP3
+        try:
+            response = requests.get(mp3_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+            file_path = os.path.join(TEMP_DIR, f"dl_{uuid.uuid4()}.mp3")
+            with open(file_path, 'wb') as f:
+                f.write(response.content)
+        except Exception as e:
+            bot.edit_message_text(f"❌ Ошибка скачивания: {e}", chat_id=chat_id, message_id=msg.message_id)
+            return
+            
+        user_data[chat_id] = {"path": file_path, "state": "waiting_bass_type", "name": "SoundCloud Track"}
+        
+        bot.edit_message_text("✅ Трек скачан! Выбери режим обработки:", chat_id=chat_id, message_id=msg.message_id, reply_markup=get_bass_menu())
 
     # ====== ОСНОВНЫЕ ХЕНДЛЕРЫ ======
     @bot.message_handler(commands=['start'])
