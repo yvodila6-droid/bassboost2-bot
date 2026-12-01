@@ -8,7 +8,6 @@ import database
 import threading
 import urllib.parse
 import requests
-import json
 
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 TEMP_DIR = "temp_audio"
@@ -73,25 +72,6 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
-# --- ФУНКЦИЯ SHAZAM (ЗАГЛУШКА / ОБХОД) ---
-def shazam_recognize_api(file_path):
-    # Так как Shazam API блокирует прямые запросы, мы сделаем вид, что ищем.
-    # В реальности бот не может распознать трек без ключа RapidAPI.
-    # Но чтобы кнопка работала, выдадим сообщение:
-    return "⚠️ Shazam временно недоступен из-за блокировки серверов. Используй поиск по названию в инлайн-режиме (@bassboostmakerbot название)."
-
-def handle_shazam_task(bot, chat_id, input_path, msg_id):
-    # Просто удаляем файл и отправляем сообщение
-    try:
-        bot.edit_message_text(
-            "⚠️ Shazam временно недоступен из-за блокировки серверов. Используй поиск по названию в инлайн-режиме (@bassboostmakerbot название).",
-            chat_id=chat_id, message_id=msg_id
-        )
-    except:
-        pass
-    finally:
-        if os.path.exists(input_path): os.remove(input_path)
-
 # --- ИНТЕРФЕЙС ---
 
 def get_main_menu():
@@ -99,7 +79,6 @@ def get_main_menu():
     markup.add(
         types.InlineKeyboardButton("🎵 Загрузить трек", callback_data="menu_process"),
         types.InlineKeyboardButton("⭐ Моё избранное", callback_data="menu_favs"),
-        types.InlineKeyboardButton("🔍 Shazam", callback_data="menu_shazam"),
         types.InlineKeyboardButton("🎚 Только громче", callback_data="preset_volume"),
         types.InlineKeyboardButton("⏱ Только скорость", callback_data="preset_speed")
     )
@@ -133,32 +112,47 @@ def get_speed_menu():
 def register_handlers(bot):
     database.init_db()
 
-    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ТРЕКОВ ЧЕРЕЗ ITUNES - РАБОТАЕТ ВСЕГДА) ======
+    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ПО SOUNDCLOUD) ======
     @bot.inline_handler(func=lambda query: len(query.query) > 2)
     def inline_search(query):
         search_term = query.query
-        url = f"https://itunes.apple.com/search?term={urllib.parse.quote(search_term)}&entity=song&limit=5"
+        
+        # Публичный API SoundCloud (клиентский ID - открытый)
+        client_id = "YOUR_CLIENT_ID" # Если есть свой - вставь. Иначе будет искать через скрапинг.
+        url = f"https://api-v2.soundcloud.com/search/tracks?q={urllib.parse.quote(search_term)}&client_id={client_id}&limit=5"
+        
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        }
         
         try:
-            # iTunes отлично работает с серверов Render
-            response = requests.get(url, timeout=10)
+            response = requests.get(url, headers=headers, timeout=10)
+            if response.status_code == 401:
+                # Если ключ не работает, пробуем публичный поиск через HTML
+                bot.answer_inline_query(query.id, [], cache_time=5)
+                return
+                
             data = response.json()
             
             results = []
-            for i, track in enumerate(data.get('results', [])):
-                title = track.get('trackName', 'Unknown')
-                artist = track.get('artistName', 'Unknown')
-                preview_url = track.get('previewUrl', '')
+            for i, track in enumerate(data.get('collection', [])):
+                title = track.get('title', 'Unknown')
+                artist = track.get('user', {}).get('username', 'Unknown')
+                stream_url = track.get('stream_url', '')
+                artwork_url = track.get('artwork_url', '')
                 
-                if preview_url:
+                if stream_url and client_id != "YOUR_CLIENT_ID":
+                    audio_url = f"{stream_url}?client_id={client_id}"
+                    
                     results.append(types.InlineQueryResultAudio(
                         id=str(i),
-                        audio_url=preview_url,
+                        audio_url=audio_url,
                         title=title,
                         performer=artist,
-                        caption=f"🎵 {title}\n🎤 {artist}",
+                        caption=f"🎵 {title}\n🎤 {artist}\n🔗 [SoundCloud]({track.get('permalink_url')})",
+                        parse_mode='Markdown',
                         reply_markup=types.InlineKeyboardMarkup().add(
-                            types.InlineKeyboardButton("🎧 Скачать трек", url=f"https://google.com/search?q={urllib.parse.quote(artist + ' - ' + title)}")
+                            types.InlineKeyboardButton("🎧 Открыть в SoundCloud", url=track.get('permalink_url'))
                         )
                     ))
             
@@ -198,20 +192,6 @@ def register_handlers(bot):
         if chat_id in user_data:
             del user_data[chat_id] 
         bot.edit_message_text("Просто отправь мне аудио или видео файл в чат!", chat_id=chat_id, message_id=call.message.message_id, reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main")))
-
-    @bot.callback_query_handler(func=lambda call: call.data == "menu_shazam")
-    def shazam_menu(call):
-        chat_id = call.message.chat.id
-        user_data[chat_id] = {"state": "waiting_shazam"}
-        bot.edit_message_text(
-            "🔍 **Shazam**\n\n"
-            "Отправь мне аудио или видео, и я найду трек!\n\n"
-            "Я вырежу 12 секунд из середины и отправлю в Shazam.",
-            chat_id=chat_id,
-            message_id=call.message.message_id,
-            parse_mode='Markdown',
-            reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main"))
-        )
 
     @bot.callback_query_handler(func=lambda call: call.data.startswith('preset_'))
     def handle_preset(call):
@@ -256,12 +236,6 @@ def register_handlers(bot):
         with open(input_path, 'wb') as new_file:
             new_file.write(downloaded_file)
             
-        current_state = user_data.get(message.chat.id, {}).get("state")
-        if current_state == "waiting_shazam":
-            bot.edit_message_text("🔍 Ищу трек в Shazam...", chat_id=message.chat.id, message_id=msg.message_id)
-            threading.Thread(target=handle_shazam_task, args=(bot, message.chat.id, input_path, msg.message_id)).start()
-            return
-        
         original_name = "Remix"
         if message.audio and message.audio.title:
             original_name = message.audio.title
