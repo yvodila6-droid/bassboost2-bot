@@ -72,8 +72,8 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
-# --- ФУНКЦИЯ СКАЧИВАНИЯ MP3 ---
-def download_mp3(track_url):
+# --- ФУНКЦИЯ СКАЧИВАНИЯ MP3 (YOUTUBE) ---
+def download_mp3(query):
     ydl_opts = {
         'format': 'bestaudio/best',
         'postprocessors': [{
@@ -84,10 +84,14 @@ def download_mp3(track_url):
         'outtmpl': os.path.join(TEMP_DIR, f"dl_{uuid.uuid4()}.%(ext)s"),
         'quiet': True,
         'no_warnings': True,
+        'default_search': 'ytsearch1', # Ищем на YouTube
+        'noplaylist': True,
     }
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(track_url, download=True)
+            info = ydl.extract_info(f"ytsearch1:{query}", download=True)
+            if 'entries' in info:
+                info = info['entries'][0]
             filename = ydl.prepare_filename(info)
             base, _ = os.path.splitext(filename)
             return base + ".mp3"
@@ -135,7 +139,7 @@ def get_speed_menu():
 def register_handlers(bot):
     database.init_db()
 
-    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ПО SOUNDCLOUD С MP3) ======
+    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ПО SOUNDCLOUD) ======
     @bot.inline_handler(func=lambda query: len(query.query) > 2)
     def inline_search(query):
         search_term = query.query
@@ -160,44 +164,18 @@ def register_handlers(bot):
                 artist = track.get('user', {}).get('username', 'Unknown')
                 permalink = track.get('permalink_url', '')
                 
-                # Пробуем взять stream_url, если нет - скачиваем через yt-dlp
-                stream_url = track.get('stream_url', '')
-                
-                if not stream_url and permalink:
-                    # Скачиваем и получаем путь к файлу
-                    dl_path = download_mp3(permalink)
-                    if dl_path:
-                        # Telegram не может отправить локальный файл в инлайне, поэтому
-                        # мы отправляем его как аудио-результат с прямой ссылкой на файл
-                        # Но так как файл локальный, мы просто отправляем его как документ
-                        # В инлайне это не сработает, поэтому отправляем карточку с кнопкой
-                        pass
-                
-                # Если есть stream_url, отправляем как аудио
-                if stream_url:
-                    results.append(types.InlineQueryResultAudio(
-                        id=str(i),
-                        audio_url=stream_url,
-                        title=title,
-                        performer=artist,
-                        caption=f"🎵 {title}\n🎤 {artist}",
-                        reply_markup=types.InlineKeyboardMarkup().add(
-                            types.InlineKeyboardButton("🎧 Обработать", callback_data=f"proc_{permalink}")
-                        )
-                    ))
-                else:
-                    # Отправляем карточку с кнопкой "Скачать и обработать"
-                    results.append(types.InlineQueryResultArticle(
-                        id=str(i),
-                        title=f"{artist} - {title}",
-                        description="Нажми, чтобы скачать и обработать",
-                        input_message_content=types.InputTextMessageContent(
-                            message_text=f"🎵 {artist} - {title}\n🔗 {permalink}"
-                        ),
-                        reply_markup=types.InlineKeyboardMarkup().add(
-                            types.InlineKeyboardButton("🎧 Скачать и обработать", callback_data=f"proc_{permalink}")
-                        )
-                    ))
+                # Отправляем карточку с кнопкой "Скачать и обработать"
+                results.append(types.InlineQueryResultArticle(
+                    id=str(i),
+                    title=f"{artist} - {title}",
+                    description="Нажми, чтобы скачать и обработать",
+                    input_message_content=types.InputTextMessageContent(
+                        message_text=f"🎵 {artist} - {title}\n🔗 {permalink}"
+                    ),
+                    reply_markup=types.InlineKeyboardMarkup().add(
+                        types.InlineKeyboardButton("🎧 Скачать и обработать", callback_data=f"proc_{permalink}")
+                    )
+                ))
             
             bot.answer_inline_query(query.id, results, cache_time=5)
         except Exception as e:
@@ -211,26 +189,21 @@ def register_handlers(bot):
         track_url = call.data.replace('proc_', '')
         
         bot.answer_callback_query(call.id, "Скачиваю трек, подожди...")
-        msg = bot.send_message(chat_id, "⏳ Скачиваю MP3 с SoundCloud...")
+        msg = bot.send_message(chat_id, "⏳ Скачиваю MP3 с SoundCloud (через YouTube)...")
         
-        dl_path = download_mp3(track_url)
+        # Скачиваем трек по названию из ссылки (yt-dlp ищет по названию)
+        # Извлекаем имя трека из URL
+        track_name = track_url.split('/')[-1].replace('-', ' ')
+        dl_path = download_mp3(track_name)
+        
         if not dl_path:
-            bot.edit_message_text("❌ Не удалось скачать трек.", chat_id=chat_id, message_id=msg.message_id)
+            bot.edit_message_text("❌ Не удалось скачать трек. Попробуй другой.", chat_id=chat_id, message_id=msg.message_id)
             return
             
-        # Отправляем аудио в чат
-        with open(dl_path, 'rb') as audio:
-            sent_msg = bot.send_audio(
-                chat_id, audio, 
-                caption="✅ Трек скачан! Выбери режим обработки:",
-                reply_markup=get_bass_menu()
-            )
-            os.remove(dl_path)
-            
-        # Сохраняем путь к файлу для последующей обработки
+        # Сохраняем путь и показываем меню режимов
         user_data[chat_id] = {"path": dl_path, "state": "waiting_bass_type", "name": "SoundCloud Track"}
         
-        bot.edit_message_text("✅ Готово! Выбери режим:", chat_id=chat_id, message_id=msg.message_id, reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main")))
+        bot.edit_message_text("✅ Трек скачан! Выбери режим обработки:", chat_id=chat_id, message_id=msg.message_id, reply_markup=get_bass_menu())
 
     # ====== ОСНОВНЫЕ ХЕНДЛЕРЫ ======
     @bot.message_handler(commands=['start'])
