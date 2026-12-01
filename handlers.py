@@ -7,7 +7,6 @@ import imageio_ffmpeg
 import database
 import urllib.parse
 import requests
-import yt_dlp
 
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 TEMP_DIR = "temp_audio"
@@ -71,33 +70,6 @@ def get_processing_filter(mode, bass_type, volume):
     if speed_filter:
         final = speed_filter + final
     return final
-
-# --- ФУНКЦИЯ СКАЧИВАНИЯ MP3 (YOUTUBE) ---
-def download_mp3(query):
-    ydl_opts = {
-        'format': 'bestaudio/best',
-        'postprocessors': [{
-            'key': 'FFmpegExtractAudio',
-            'preferredcodec': 'mp3',
-            'preferredquality': '320',
-        }],
-        'outtmpl': os.path.join(TEMP_DIR, f"dl_{uuid.uuid4()}.%(ext)s"),
-        'quiet': True,
-        'no_warnings': True,
-        'default_search': 'ytsearch1', # Ищем на YouTube
-        'noplaylist': True,
-    }
-    try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(f"ytsearch1:{query}", download=True)
-            if 'entries' in info:
-                info = info['entries'][0]
-            filename = ydl.prepare_filename(info)
-            base, _ = os.path.splitext(filename)
-            return base + ".mp3"
-    except Exception as e:
-        print(f"Download error: {e}")
-        return None
 
 # --- ИНТЕРФЕЙС ---
 
@@ -164,16 +136,15 @@ def register_handlers(bot):
                 artist = track.get('user', {}).get('username', 'Unknown')
                 permalink = track.get('permalink_url', '')
                 
-                # Отправляем карточку с кнопкой "Скачать и обработать"
                 results.append(types.InlineQueryResultArticle(
                     id=str(i),
                     title=f"{artist} - {title}",
-                    description="Нажми, чтобы скачать и обработать",
+                    description="Нажми, чтобы открыть в SoundCloud",
                     input_message_content=types.InputTextMessageContent(
                         message_text=f"🎵 {artist} - {title}\n🔗 {permalink}"
                     ),
                     reply_markup=types.InlineKeyboardMarkup().add(
-                        types.InlineKeyboardButton("🎧 Скачать и обработать", callback_data=f"proc_{permalink}")
+                        types.InlineKeyboardButton("🎧 Открыть в SoundCloud", url=permalink)
                     )
                 ))
             
@@ -181,29 +152,6 @@ def register_handlers(bot):
         except Exception as e:
             print(f"Inline error: {e}")
             bot.answer_inline_query(query.id, [])
-
-    # ====== ОБРАБОТКА КНОПКИ "СКАЧАТЬ И ОБРАБОТАТЬ" ======
-    @bot.callback_query_handler(func=lambda call: call.data.startswith('proc_'))
-    def process_from_inline(call):
-        chat_id = call.message.chat.id
-        track_url = call.data.replace('proc_', '')
-        
-        bot.answer_callback_query(call.id, "Скачиваю трек, подожди...")
-        msg = bot.send_message(chat_id, "⏳ Скачиваю MP3 с SoundCloud (через YouTube)...")
-        
-        # Скачиваем трек по названию из ссылки (yt-dlp ищет по названию)
-        # Извлекаем имя трека из URL
-        track_name = track_url.split('/')[-1].replace('-', ' ')
-        dl_path = download_mp3(track_name)
-        
-        if not dl_path:
-            bot.edit_message_text("❌ Не удалось скачать трек. Попробуй другой.", chat_id=chat_id, message_id=msg.message_id)
-            return
-            
-        # Сохраняем путь и показываем меню режимов
-        user_data[chat_id] = {"path": dl_path, "state": "waiting_bass_type", "name": "SoundCloud Track"}
-        
-        bot.edit_message_text("✅ Трек скачан! Выбери режим обработки:", chat_id=chat_id, message_id=msg.message_id, reply_markup=get_bass_menu())
 
     # ====== ОСНОВНЫЕ ХЕНДЛЕРЫ ======
     @bot.message_handler(commands=['start'])
