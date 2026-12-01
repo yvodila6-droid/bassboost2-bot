@@ -5,6 +5,8 @@ import os
 import uuid
 import imageio_ffmpeg
 import database
+import time
+import threading
 
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 TEMP_DIR = "temp_audio"
@@ -38,24 +40,23 @@ EQ_FILTER_CRUSH = (
     "alimiter=limit=1.0"
 )
 
-# НОВЫЙ ФИЛЬТР: Warm Cloud (Сильнее, "Облако")
+# Warm Cloud (Твой любимый)
 EQ_FILTER_WARM = (
-    "equalizer=f=60:t=q:w=1.0:g=15, "      # Сильно поднимаем низ
-    "equalizer=f=150:t=q:w=1.0:g=12, "     # Поднимаем панч
-    "equalizer=f=300:t=q:w=1.0:g=8, "      # Поднимаем низкие средние
-    "equalizer=f=1000:t=q:w=1.0:g=5, "     # Поднимаем средние (вокал)
-    "equalizer=f=3000:t=q:w=1.0:g=-5, "    # Убираем верхние средние (глухота)
-    "equalizer=f=8000:t=q:w=1.0:g=-10, "   # Срезаем верха (мягкость)
-    "lowpass=f=12000:p=2, "                # Общий срез верхов
+    "equalizer=f=60:t=q:w=1.0:g=15, "
+    "equalizer=f=150:t=q:w=1.0:g=12, "
+    "equalizer=f=300:t=q:w=1.0:g=8, "
+    "equalizer=f=1000:t=q:w=1.0:g=5, "
+    "equalizer=f=3000:t=q:w=1.0:g=-5, "
+    "equalizer=f=8000:t=q:w=1.0:g=-10, "
+    "lowpass=f=12000:p=2, "
     "alimiter=limit=1.0"
 )
 
-# ИСПРАВЛЕННЫЙ ФИЛЬТР: Клубный туалет (Глухой, сквозь стены)
+# Клубный туалет (Под водой)
 EQ_FILTER_CLUB_TOILET = (
-    "lowpass=f=800:p=2, "                  # Срезаем верха, оставляем середину
-    "equalizer=f=100:t=q:w=1.0:g=8, "      # Добавляем бубнеж
-    "equalizer=f=500:t=q:w=1.0:g=4, "      # Добавляем "стену"
-    "aecho=0.8:0.9:1000:0.3, "             # Добавляем эхо (как в коридоре)
+    "lowpass=f=500:p=2, "                  # Сильно режем верх
+    "equalizer=f=100:t=q:w=1.0:g=10, "     # Оставляем бубнеж
+    "aecho=0.9:0.9:1000:0.5, "             # Сильное эхо (ощущение воды)
     "alimiter=limit=1.0"
 )
 
@@ -72,7 +73,6 @@ def get_processing_filter(mode, bass_type, volume):
         elif mode == "super_slowed": return "asetrate=44100*0.70,aresample=44100"
         elif mode == "super_speedup": return "asetrate=44100*1.35,aresample=44100"
     
-    # Выбор баса
     if bass_type == "anabolic":
         base_filter = EQ_FILTER_ANABOLIC
     elif bass_type == "crush":
@@ -84,7 +84,6 @@ def get_processing_filter(mode, bass_type, volume):
     else:
         base_filter = EQ_FILTER_OLD
     
-    # Скорости
     if mode == "normal": speed_filter = ""
     elif mode == "slowed": speed_filter = "asetrate=44100*0.85,aresample=44100,"
     elif mode == "speedup": speed_filter = "asetrate=44100*1.15,aresample=44100,"
@@ -95,6 +94,22 @@ def get_processing_filter(mode, bass_type, volume):
     if speed_filter:
         final = speed_filter + final
     return final
+
+# --- АНИМАЦИЯ ОЖИДАНИЯ ---
+def animate_waiting(bot, chat_id, message_id, stop_event):
+    frames = ["⏳", "⌛", "🔄", "⚙️"]
+    i = 0
+    while not stop_event.is_set():
+        try:
+            bot.edit_message_text(
+                f"{frames[i % len(frames)]} Обрабатываю трек... Пожалуйста, подожди.",
+                chat_id=chat_id,
+                message_id=message_id
+            )
+        except:
+            pass
+        i += 1
+        time.sleep(0.5)
 
 # --- ИНТЕРФЕЙС ---
 
@@ -115,7 +130,7 @@ def get_bass_menu():
         types.InlineKeyboardButton("🧪 Anabolic", callback_data="bass_anabolic"),
         types.InlineKeyboardButton("💥 CRUSH (Broken Vinyl)", callback_data="bass_crush"),
         types.InlineKeyboardButton("✨ Warm Cloud", callback_data="bass_warm"),
-        types.InlineKeyboardButton("🚽 Клубный туалет", callback_data="bass_club_toilet"),
+        types.InlineKeyboardButton("🌊 Underwater (Клуб)", callback_data="bass_club_toilet"),
         types.InlineKeyboardButton("🔊 Просто громче", callback_data="bass_volume"),
         types.InlineKeyboardButton("⏱ Только скорость", callback_data="bass_speed_only"),
         types.InlineKeyboardButton("🔙 Назад в меню", callback_data="back_to_main")
@@ -231,7 +246,6 @@ def register_handlers(bot):
         
         user_data[chat_id]["bass_type"] = bass_type
         
-        # Для всех режимов, кроме громкости и скорости, фиксируем громкость 100
         if bass_type not in ["volume", "speed_only"]:
             user_data[chat_id]["volume"] = 100
             user_data[chat_id]["state"] = "waiting_speed"
@@ -263,10 +277,19 @@ def register_handlers(bot):
         chat_id = call.message.chat.id
         mode = call.data.split('_', 1)[1]
         user_data[chat_id]["mode"] = mode
-        bot.edit_message_text(f"⚙️ Рендерю трек... Режим: {mode}. Пожалуйста, подожди.", chat_id=chat_id, message_id=call.message.message_id)
-        process_audio_now(chat_id, call.message)
+        
+        # Запускаем анимацию ожидания
+        msg = bot.send_message(chat_id, "⏳ Обрабатываю трек... Пожалуйста, подожди.")
+        stop_event = threading.Event()
+        anim_thread = threading.Thread(target=animate_waiting, args=(bot, chat_id, msg.message_id, stop_event))
+        anim_thread.start()
+        
+        try:
+            process_audio_now(chat_id, msg.message_id)
+        finally:
+            stop_event.set()
 
-    def process_audio_now(chat_id, message):
+    def process_audio_now(chat_id, msg_id):
         data = user_data.get(chat_id)
         if not data:
             return
@@ -298,7 +321,7 @@ def register_handlers(bot):
                 elif data['bass_type'] == "warm":
                     bass_name = "WARM CLOUD"
                 elif data['bass_type'] == "club_toilet":
-                    bass_name = "CLUB TOILET"
+                    bass_name = "UNDERWATER"
                 elif data['bass_type'] == "speed_only":
                     bass_name = "SPEED ONLY"
                 else:
@@ -322,14 +345,18 @@ def register_handlers(bot):
                     reply_markup=markup
                 )
                 
+                # Сохраняем путь к файлу, чтобы "Ещё раз" мог его использовать
+                user_data[chat_id]["last_path"] = input_path
+                
         except subprocess.CalledProcessError as e:
             bot.send_message(chat_id, f"❌ Ошибка при обработке.")
             print(e.stderr.decode())
         finally:
-            if os.path.exists(input_path): os.remove(input_path)
             if os.path.exists(output_path): os.remove(output_path)
-            if chat_id in user_data and not user_data[chat_id].get("keep_data"):
-                del user_data[chat_id]
+            try:
+                bot.delete_message(chat_id, msg_id)
+            except:
+                pass
 
     @bot.callback_query_handler(func=lambda call: call.data == "make_again")
     def make_again(call):
