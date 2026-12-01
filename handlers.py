@@ -5,7 +5,6 @@ import os
 import uuid
 import imageio_ffmpeg
 import database
-import threading
 import urllib.parse
 import requests
 
@@ -112,47 +111,63 @@ def get_speed_menu():
 def register_handlers(bot):
     database.init_db()
 
-    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ПО SOUNDCLOUD) ======
+    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ПО SOUNDCLOUD ЧЕРЕЗ RAPIDAPI) ======
     @bot.inline_handler(func=lambda query: len(query.query) > 2)
     def inline_search(query):
         search_term = query.query
         
-        # Публичный API SoundCloud (клиентский ID - открытый)
-        client_id = "YOUR_CLIENT_ID" # Если есть свой - вставь. Иначе будет искать через скрапинг.
-        url = f"https://api-v2.soundcloud.com/search/tracks?q={urllib.parse.quote(search_term)}&client_id={client_id}&limit=5"
+        # Твой ключ и правильный хост из curl
+        RAPIDAPI_KEY = "095304095amsh247595d57372b1dp1b59e5jsn2e1114ca1fa3" 
+        
+        url = f"https://soundcloud-api4.p.rapidapi.com/api/search/tracks?query={urllib.parse.quote(search_term)}&limit=5"
         
         headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+            "x-rapidapi-host": "soundcloud-api4.p.rapidapi.com",
+            "x-rapidapi-key": RAPIDAPI_KEY
         }
         
         try:
-            response = requests.get(url, headers=headers, timeout=10)
-            if response.status_code == 401:
-                # Если ключ не работает, пробуем публичный поиск через HTML
-                bot.answer_inline_query(query.id, [], cache_time=5)
-                return
-                
+            response = requests.get(url, headers=headers, timeout=15)
             data = response.json()
             
             results = []
-            for i, track in enumerate(data.get('collection', [])):
+            # В этом API результаты лежат в 'collection' или 'tracks'
+            # Попробуем найти их в 'collection' (как на скрине)
+            tracks = data.get('collection', [])
+            if not tracks:
+                tracks = data.get('tracks', [])
+            
+            for i, track in enumerate(tracks):
                 title = track.get('title', 'Unknown')
                 artist = track.get('user', {}).get('username', 'Unknown')
+                # Берем ссылку на стрим (stream_url) или страницу
                 stream_url = track.get('stream_url', '')
-                artwork_url = track.get('artwork_url', '')
+                permalink = track.get('permalink_url', '')
                 
-                if stream_url and client_id != "YOUR_CLIENT_ID":
-                    audio_url = f"{stream_url}?client_id={client_id}"
-                    
+                if stream_url:
+                    # Для Telegram нужна прямая ссылка
+                    audio_url = stream_url
                     results.append(types.InlineQueryResultAudio(
                         id=str(i),
                         audio_url=audio_url,
                         title=title,
                         performer=artist,
-                        caption=f"🎵 {title}\n🎤 {artist}\n🔗 [SoundCloud]({track.get('permalink_url')})",
-                        parse_mode='Markdown',
+                        caption=f"🎵 {title}\n🎤 {artist}",
                         reply_markup=types.InlineKeyboardMarkup().add(
-                            types.InlineKeyboardButton("🎧 Открыть в SoundCloud", url=track.get('permalink_url'))
+                            types.InlineKeyboardButton("🎧 Открыть в SoundCloud", url=permalink)
+                        )
+                    ))
+                else:
+                    # Если стрим-ссылки нет, отправляем как ссылку
+                    results.append(types.InlineQueryResultArticle(
+                        id=str(i),
+                        title=f"{artist} - {title}",
+                        description="Нажми, чтобы открыть в SoundCloud",
+                        input_message_content=types.InputTextMessageContent(
+                            message_text=f"🎵 {artist} - {title}\n🔗 {permalink}"
+                        ),
+                        reply_markup=types.InlineKeyboardMarkup().add(
+                            types.InlineKeyboardButton("🎧 Открыть в SoundCloud", url=permalink)
                         )
                     ))
             
