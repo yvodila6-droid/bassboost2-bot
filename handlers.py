@@ -8,7 +8,8 @@ import database
 import asyncio
 import threading
 from shazamio import Shazam
-import yt_dlp
+import urllib.parse
+import requests
 
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 TEMP_DIR = "temp_audio"
@@ -73,7 +74,7 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
-# --- ФУНКЦИЯ SHAZAM + СКАЧИВАНИЕ ---
+# --- ФУНКЦИЯ SHAZAM ---
 async def shazam_recognize(file_path):
     shazam = Shazam()
     try:
@@ -84,35 +85,9 @@ async def shazam_recognize(file_path):
         print(f"Shazam error: {e}")
         return None
 
-def download_track(query):
-    ydl_opts = {
-        'format': 'bestaudio/best',
-        'postprocessors': [{
-            'key': 'FFmpegExtractAudio',
-            'preferredcodec': 'mp3',
-            'preferredquality': '320',
-        }],
-        'outtmpl': os.path.join(TEMP_DIR, f"shazam_dl_{uuid.uuid4()}.%(ext)s"),
-        'quiet': True,
-        'no_warnings': True,
-        'default_search': 'ytsearch1',
-    }
-    try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(f"ytsearch1:{query}", download=True)
-            if 'entries' in info:
-                info = info['entries'][0]
-            filename = ydl.prepare_filename(info)
-            base, _ = os.path.splitext(filename)
-            return base + ".mp3"
-    except Exception as e:
-        print(f"Download error: {e}")
-        return None
-
 def handle_shazam_task(bot, chat_id, input_path, msg_id):
     shazam_input = os.path.join(TEMP_DIR, f"shazam_in_{uuid.uuid4()}.wav")
     
-    # Вырезаем 12 секунд
     command = [
         FFMPEG_PATH, '-y', '-i', input_path,
         '-ss', '00:00:30', '-t', '12', '-ac', '1', '-ar', '44100',
@@ -135,32 +110,11 @@ def handle_shazam_task(bot, chat_id, input_path, msg_id):
             track = result['track']
             title = track.get('title', 'Unknown')
             artist = track.get('subtitle', 'Unknown')
-            query = f"{artist} - {title}"
             
             bot.edit_message_text(
-                f"✅ **Найдено:** {query}\n⏳ Скачиваю MP3...",
+                f"✅ **Найдено:** {artist} - {title}",
                 chat_id=chat_id, message_id=msg_id, parse_mode='Markdown'
             )
-            
-            # Скачиваем MP3
-            dl_path = download_track(query)
-            
-            if dl_path and os.path.exists(dl_path):
-                with open(dl_path, 'rb') as audio:
-                    bot.send_audio(
-                        chat_id, audio,
-                        caption=f"🎵 **{title}**\n🎤 {artist}",
-                        title=title,
-                        performer=artist,
-                        parse_mode='Markdown'
-                    )
-                os.remove(dl_path)
-                bot.delete_message(chat_id, msg_id)
-            else:
-                bot.edit_message_text(
-                    f"✅ Найдено: **{query}**\n\n❌ Не удалось скачать MP3 автоматически. Попробуй найти его сам.",
-                    chat_id=chat_id, message_id=msg_id, parse_mode='Markdown'
-                )
         else:
             bot.edit_message_text(
                 "❌ Не удалось распознать трек.\nПопробуй другой фрагмент или более чистый звук.",
@@ -216,6 +170,40 @@ def get_speed_menu():
 def register_handlers(bot):
     database.init_db()
 
+    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ТРЕКОВ ЧЕРЕЗ DEEZER) ======
+    @bot.inline_handler(func=lambda query: len(query.query) > 2)
+    def inline_search(query):
+        search_term = query.query
+        url = f"https://api.deezer.com/search?q={urllib.parse.quote(search_term)}&limit=5"
+        try:
+            response = requests.get(url, timeout=5)
+            data = response.json()
+            
+            results = []
+            for i, track in enumerate(data.get('data', [])):
+                title = track.get('title', 'Unknown')
+                artist = track.get('artist', {}).get('name', 'Unknown')
+                preview_url = track.get('preview', '')
+                cover_url = track.get('album', {}).get('cover_medium', '')
+                
+                if preview_url:
+                    results.append(types.InlineQueryResultAudio(
+                        id=str(i),
+                        audio_url=preview_url,
+                        title=title,
+                        performer=artist,
+                        caption=f"🎵 {title}\n🎤 {artist}",
+                        reply_markup=types.InlineKeyboardMarkup().add(
+                            types.InlineKeyboardButton("🎧 Скачать трек", url=f"https://google.com/search?q={urllib.parse.quote(artist + ' - ' + title)}")
+                        )
+                    ))
+            
+            bot.answer_inline_query(query.id, results, cache_time=5)
+        except Exception as e:
+            print(f"Inline error: {e}")
+            bot.answer_inline_query(query.id, [])
+
+    # ====== ОСНОВНЫЕ ХЕНДЛЕРЫ ======
     @bot.message_handler(commands=['start'])
     def start_message(message):
         bot.send_message(
@@ -253,7 +241,7 @@ def register_handlers(bot):
         user_data[chat_id] = {"state": "waiting_shazam"}
         bot.edit_message_text(
             "🔍 **Shazam**\n\n"
-            "Отправь мне аудио или видео, и я найду трек и пришлю его в MP3!\n\n"
+            "Отправь мне аудио или видео, и я найду трек!\n\n"
             "Я вырежу 12 секунд из середины и отправлю в Shazam.",
             chat_id=chat_id,
             message_id=call.message.message_id,
@@ -307,7 +295,6 @@ def register_handlers(bot):
         current_state = user_data.get(message.chat.id, {}).get("state")
         if current_state == "waiting_shazam":
             bot.edit_message_text("🔍 Ищу трек в Shazam...", chat_id=message.chat.id, message_id=msg.message_id)
-            # ЗАПУСКАЕМ В ОТДЕЛЬНОМ ПОТОКЕ, ЧТОБЫ НЕ БЛОКИРОВАТЬ БОТА
             threading.Thread(target=handle_shazam_task, args=(bot, message.chat.id, input_path, msg.message_id)).start()
             return
         
