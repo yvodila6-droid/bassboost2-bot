@@ -1,4 +1,3 @@
 pyTelegramBotAPI
 imageio-ffmpeg
-shazamio
 requests

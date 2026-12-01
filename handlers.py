@@ -5,11 +5,10 @@ import os
 import uuid
 import imageio_ffmpeg
 import database
-import asyncio
 import threading
-from shazamio import Shazam
 import urllib.parse
 import requests
+import json
 
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 TEMP_DIR = "temp_audio"
@@ -74,16 +73,32 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
-# --- ФУНКЦИЯ SHAZAM ---
-async def shazam_recognize(file_path):
-    shazam = Shazam()
+# --- ФУНКЦИЯ SHAZAM (ЧЕРЕЗ API) ---
+def shazam_recognize_api(file_path):
+    url = f"https://amp.shazam.com/discovery/v5/ru/RU/android/-/tag/{uuid.uuid4()}"
+    
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
+        "Content-Type": "application/octet-stream"
+    }
+    
     try:
-        out = await shazam.recognize(file_path)
-        await shazam.close()
-        return out
+        with open(file_path, 'rb') as f:
+            data = f.read()
+        
+        response = requests.post(url, headers=headers, data=data, timeout=10)
+        result = response.json()
+        
+        if "track" in result:
+            track = result["track"]
+            title = track.get("title", "Unknown")
+            artist = track.get("subtitle", "Unknown")
+            return f"✅ **Найдено:** {artist} - {title}"
+        else:
+            return "❌ Не удалось распознать трек.\nПопробуй другой фрагмент или более чистый звук."
+            
     except Exception as e:
-        print(f"Shazam error: {e}")
-        return None
+        return f"❌ Ошибка Shazam: {str(e)[:100]}"
 
 def handle_shazam_task(bot, chat_id, input_path, msg_id):
     shazam_input = os.path.join(TEMP_DIR, f"shazam_in_{uuid.uuid4()}.wav")
@@ -103,28 +118,16 @@ def handle_shazam_task(bot, chat_id, input_path, msg_id):
         ]
         subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     
+    result_text = shazam_recognize_api(shazam_input)
+    
     try:
-        result = asyncio.run(shazam_recognize(shazam_input))
-        
-        if result and 'track' in result:
-            track = result['track']
-            title = track.get('title', 'Unknown')
-            artist = track.get('subtitle', 'Unknown')
-            
-            bot.edit_message_text(
-                f"✅ **Найдено:** {artist} - {title}",
-                chat_id=chat_id, message_id=msg_id, parse_mode='Markdown'
-            )
-        else:
-            bot.edit_message_text(
-                "❌ Не удалось распознать трек.\nПопробуй другой фрагмент или более чистый звук.",
-                chat_id=chat_id, message_id=msg_id
-            )
-    except Exception as e:
         bot.edit_message_text(
-            f"❌ Ошибка Shazam: {str(e)[:100]}",
-            chat_id=chat_id, message_id=msg_id
+            result_text,
+            chat_id=chat_id, message_id=msg_id, parse_mode='Markdown'
         )
+    except:
+        bot.send_message(chat_id, result_text, parse_mode='Markdown')
+        
     finally:
         if os.path.exists(input_path): os.remove(input_path)
         if os.path.exists(shazam_input): os.remove(shazam_input)
@@ -170,21 +173,20 @@ def get_speed_menu():
 def register_handlers(bot):
     database.init_db()
 
-    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ТРЕКОВ ЧЕРЕЗ DEEZER) ======
+    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ТРЕКОВ ЧЕРЕЗ ITUNES) ======
     @bot.inline_handler(func=lambda query: len(query.query) > 2)
     def inline_search(query):
         search_term = query.query
-        url = f"https://api.deezer.com/search?q={urllib.parse.quote(search_term)}&limit=5"
+        url = f"https://itunes.apple.com/search?term={urllib.parse.quote(search_term)}&entity=song&limit=5"
         try:
-            response = requests.get(url, timeout=5)
+            response = requests.get(url, timeout=10)
             data = response.json()
             
             results = []
-            for i, track in enumerate(data.get('data', [])):
-                title = track.get('title', 'Unknown')
-                artist = track.get('artist', {}).get('name', 'Unknown')
-                preview_url = track.get('preview', '')
-                cover_url = track.get('album', {}).get('cover_medium', '')
+            for i, track in enumerate(data.get('results', [])):
+                title = track.get('trackName', 'Unknown')
+                artist = track.get('artistName', 'Unknown')
+                preview_url = track.get('previewUrl', '')
                 
                 if preview_url:
                     results.append(types.InlineQueryResultAudio(
