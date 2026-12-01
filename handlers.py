@@ -7,8 +7,6 @@ import imageio_ffmpeg
 import database
 import urllib.parse
 import requests
-import time
-import threading
 
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 TEMP_DIR = "temp_audio"
@@ -73,21 +71,39 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
-# --- АНИМАЦИЯ ОЖИДАНИЯ ---
-def animate_waiting(bot, chat_id, message_id, stop_event, text="⏳ Скачиваю трек..."):
-    frames = ["⏳", "⌛"]
-    i = 0
-    while not stop_event.is_set():
-        try:
-            bot.edit_message_text(
-                f"{frames[i % len(frames)]} {text}",
-                chat_id=chat_id,
-                message_id=message_id
-            )
-        except:
-            pass
-        i += 1
-        time.sleep(0.5)
+# --- СКАЧИВАНИЕ ЧЕРЕЗ COBALT ---
+def download_with_cobalt(url):
+    cobalt_api = "https://api.cobalt.tools/api/json"
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json"
+    }
+    payload = {
+        "url": url,
+        "isAudioOnly": True
+    }
+    try:
+        response = requests.post(cobalt_api, json=payload, headers=headers, timeout=20)
+        data = response.json()
+        if data.get("status") == "stream" or data.get("status") == "redirect":
+            return data.get("url")
+        else:
+            return None
+    except Exception as e:
+        print(f"Cobalt error: {e}")
+        return None
+
+def download_mp3_from_url(url):
+    try:
+        response = requests.get(url, stream=True, timeout=30)
+        file_path = os.path.join(TEMP_DIR, f"dl_{uuid.uuid4()}.mp3")
+        with open(file_path, 'wb') as f:
+            for chunk in response.iter_content(chunk_size=8192):
+                f.write(chunk)
+        return file_path
+    except Exception as e:
+        print(f"Download error: {e}")
+        return None
 
 # --- ИНТЕРФЕЙС ---
 
@@ -151,65 +167,48 @@ def register_handlers(bot):
                 title = track.get('title', 'Unknown')
                 artist = track.get('user', {}).get('username', 'Unknown')
                 permalink = track.get('permalink_url', '')
-                stream_url = track.get('stream_url', '')
                 
-                # Если есть stream_url, отправляем как аудио
-                if stream_url:
-                    results.append(types.InlineQueryResultAudio(
-                        id=str(i),
-                        audio_url=stream_url,
-                        title=title,
-                        performer=artist,
-                        reply_markup=types.InlineKeyboardMarkup().add(
-                            types.InlineKeyboardButton("🎧 Обработать", callback_data=f"proc_{permalink}")
-                        )
-                    ))
-                else:
-                    # Если нет, отправляем карточку
-                    results.append(types.InlineQueryResultArticle(
-                        id=str(i),
-                        title=f"{artist} - {title}",
-                        description="Нажми, чтобы открыть в SoundCloud",
-                        input_message_content=types.InputTextMessageContent(
-                            message_text=f"🎵 {artist} - {title}\n🔗 [SoundCloud]({permalink})",
-                            parse_mode='Markdown'
-                        ),
-                        reply_markup=types.InlineKeyboardMarkup().add(
-                            types.InlineKeyboardButton("🎧 Обработать", callback_data=f"proc_{permalink}")
-                        )
-                    ))
+                results.append(types.InlineQueryResultArticle(
+                    id=str(i),
+                    title=f"{artist} - {title}",
+                    description="Нажми, чтобы скачать и обработать",
+                    input_message_content=types.InputTextMessageContent(
+                        message_text=f"🎵 {artist} - {title}\n🔗 [SoundCloud]({permalink})",
+                        parse_mode='Markdown'
+                    ),
+                    reply_markup=types.InlineKeyboardMarkup().add(
+                        types.InlineKeyboardButton("🎧 Скачать и обработать", callback_data=f"dl_{permalink}")
+                    )
+                ))
             
             bot.answer_inline_query(query.id, results, cache_time=5)
         except Exception as e:
             print(f"Inline error: {e}")
             bot.answer_inline_query(query.id, [])
 
-    # ====== ОБРАБОТКА КНОПКИ "ОБРАБОТАТЬ" ======
-    @bot.callback_query_handler(func=lambda call: call.data.startswith('proc_'))
-    def process_from_inline(call):
+    # ====== СКАЧИВАНИЕ ЧЕРЕЗ COBALT ======
+    @bot.callback_query_handler(func=lambda call: call.data.startswith('dl_'))
+    def download_and_process(call):
         chat_id = call.message.chat.id
-        track_url = call.data.replace('proc_', '')
+        track_url = call.data.replace('dl_', '')
         
-        msg = bot.send_message(chat_id, "⏳ Скачиваю трек...")
+        msg = bot.send_message(chat_id, "⏳ Получаю ссылку на MP3 через Cobalt...")
         
-        # Заглушка: так как SoundCloud API не отдает прямую ссылку, мы просто
-        # отправляем сообщение, что не можем скачать, и даем кнопку открыть ссылку.
-        stop_event = threading.Event()
-        anim_thread = threading.Thread(target=animate_waiting, args=(bot, chat_id, msg.message_id, stop_event))
-        anim_thread.start()
+        direct_url = download_with_cobalt(track_url)
+        if not direct_url:
+            bot.edit_message_text("❌ Cobalt не смог получить ссылку. Попробуй другой трек.", chat_id=chat_id, message_id=msg.message_id)
+            return
+            
+        bot.edit_message_text("⏳ Скачиваю MP3...", chat_id=chat_id, message_id=msg.message_id)
         
-        time.sleep(2) # Имитация загрузки
-        stop_event.set()
+        mp3_path = download_mp3_from_url(direct_url)
+        if not mp3_path:
+            bot.edit_message_text("❌ Не удалось скачать MP3.", chat_id=chat_id, message_id=msg.message_id)
+            return
+            
+        user_data[chat_id] = {"path": mp3_path, "state": "waiting_bass_type", "name": "SoundCloud Track"}
         
-        bot.edit_message_text(
-            "⚠️ SoundCloud не отдает прямую ссылку на MP3.\n"
-            "Нажми кнопку ниже, чтобы открыть трек в SoundCloud, скачай его, а затем отправь мне в чат для обработки.",
-            chat_id=chat_id,
-            message_id=msg.message_id,
-            reply_markup=types.InlineKeyboardMarkup().add(
-                types.InlineKeyboardButton("🎧 Открыть в SoundCloud", url=track_url)
-            )
-        )
+        bot.edit_message_text("✅ Трек скачан! Выбери режим обработки:", chat_id=chat_id, message_id=msg.message_id, reply_markup=get_bass_menu())
 
     # ====== ОСНОВНЫЕ ХЕНДЛЕРЫ ======
     @bot.message_handler(commands=['start'])
