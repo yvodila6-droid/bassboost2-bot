@@ -7,6 +7,9 @@ import imageio_ffmpeg
 import database
 import urllib.parse
 import requests
+import yt_dlp
+import time
+import threading
 
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 TEMP_DIR = "temp_audio"
@@ -71,6 +74,49 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
+# --- СКАЧИВАНИЕ MP3 (ЧЕРЕЗ YOUTUBE) ---
+def download_mp3(query):
+    ydl_opts = {
+        'format': 'bestaudio/best',
+        'postprocessors': [{
+            'key': 'FFmpegExtractAudio',
+            'preferredcodec': 'mp3',
+            'preferredquality': '320',
+        }],
+        'outtmpl': os.path.join(TEMP_DIR, f"dl_{uuid.uuid4()}.%(ext)s"),
+        'quiet': True,
+        'no_warnings': True,
+        'default_search': 'ytsearch1',
+        'noplaylist': True,
+    }
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(f"ytsearch1:{query}", download=True)
+            if 'entries' in info:
+                info = info['entries'][0]
+            filename = ydl.prepare_filename(info)
+            base, _ = os.path.splitext(filename)
+            return base + ".mp3"
+    except Exception as e:
+        print(f"Download error: {e}")
+        return None
+
+# --- АНИМАЦИЯ ОЖИДАНИЯ ---
+def animate_waiting(bot, chat_id, message_id, stop_event):
+    frames = ["⏳", "⌛", "⏳", "⌛"]
+    i = 0
+    while not stop_event.is_set():
+        try:
+            bot.edit_message_text(
+                f"{frames[i % len(frames)]} Скачиваю трек с YouTube...",
+                chat_id=chat_id,
+                message_id=message_id
+            )
+        except:
+            pass
+        i += 1
+        time.sleep(0.5)
+
 # --- ИНТЕРФЕЙС ---
 
 def get_main_menu():
@@ -111,11 +157,10 @@ def get_speed_menu():
 def register_handlers(bot):
     database.init_db()
 
-    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ПО SOUNDCLOUD) ======
+    # ====== ИНЛАЙН РЕЖИМ ======
     @bot.inline_handler(func=lambda query: len(query.query) > 2)
     def inline_search(query):
         search_term = query.query
-        
         RAPIDAPI_KEY = "095304095amsh247595d57372b1dp1b59e5jsn2e1114ca1fa3" 
         url = f"https://soundcloud-api4.p.rapidapi.com/api/search/tracks?query={urllib.parse.quote(search_term)}&limit=5"
         
@@ -127,7 +172,6 @@ def register_handlers(bot):
         try:
             response = requests.get(url, headers=headers, timeout=15)
             data = response.json()
-            
             results = []
             tracks = data.get('collection', [])
             
@@ -136,15 +180,19 @@ def register_handlers(bot):
                 artist = track.get('user', {}).get('username', 'Unknown')
                 permalink = track.get('permalink_url', '')
                 
+                # Формируем запрос для скачивания
+                search_query = f"{artist} - {title}"
+                
                 results.append(types.InlineQueryResultArticle(
                     id=str(i),
                     title=f"{artist} - {title}",
-                    description="Нажми, чтобы открыть в SoundCloud",
+                    description="Нажми, чтобы скачать и обработать",
                     input_message_content=types.InputTextMessageContent(
-                        message_text=f"🎵 {artist} - {title}\n🔗 {permalink}"
+                        message_text=f"🎵 {artist} - {title}\n🔗 [SoundCloud]({permalink})",
+                        parse_mode='Markdown'
                     ),
                     reply_markup=types.InlineKeyboardMarkup().add(
-                        types.InlineKeyboardButton("🎧 Открыть в SoundCloud", url=permalink)
+                        types.InlineKeyboardButton("🎧 Скачать и обработать", callback_data=f"dl_{search_query}")
                     )
                 ))
             
@@ -152,6 +200,34 @@ def register_handlers(bot):
         except Exception as e:
             print(f"Inline error: {e}")
             bot.answer_inline_query(query.id, [])
+
+    # ====== СКАЧИВАНИЕ ИЗ ИНЛАЙНА ======
+    @bot.callback_query_handler(func=lambda call: call.data.startswith('dl_'))
+    def download_and_process(call):
+        chat_id = call.message.chat.id
+        query = call.data.replace('dl_', '')
+        
+        msg = bot.send_message(chat_id, "⏳ Скачиваю трек с YouTube...")
+        
+        stop_event = threading.Event()
+        anim_thread = threading.Thread(target=animate_waiting, args=(bot, chat_id, msg.message_id, stop_event))
+        anim_thread.start()
+        
+        dl_path = download_mp3(query)
+        stop_event.set()
+        
+        if not dl_path or not os.path.exists(dl_path):
+            bot.edit_message_text("❌ Не удалось скачать трек. Попробуй другой.", chat_id=chat_id, message_id=msg.message_id)
+            return
+            
+        user_data[chat_id] = {"path": dl_path, "state": "waiting_bass_type", "name": query}
+        
+        bot.edit_message_text(
+            "✅ Трек скачан! Выбери режим обработки:",
+            chat_id=chat_id,
+            message_id=msg.message_id,
+            reply_markup=get_bass_menu()
+        )
 
     # ====== ОСНОВНЫЕ ХЕНДЛЕРЫ ======
     @bot.message_handler(commands=['start'])
