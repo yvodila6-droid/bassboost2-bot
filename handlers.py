@@ -38,6 +38,24 @@ EQ_FILTER_CRUSH = (
     "alimiter=limit=1.0"
 )
 
+# НОВЫЙ ФИЛЬТР: Тёплый / Уютный (по твоему скрину)
+EQ_FILTER_WARM = (
+    "equalizer=f=50:t=q:w=1.0:g=10, "      # Поднимаем низ
+    "equalizer=f=100:t=q:w=1.0:g=8, "      # Поднимаем панч
+    "equalizer=f=200:t=q:w=1.0:g=6, "      # Поднимаем низкие средние
+    "equalizer=f=400:t=q:w=1.0:g=4, "      # И середину
+    "equalizer=f=2000:t=q:w=1.0:g=-3, "    # Слегка убираем верхние средние
+    "equalizer=f=8000:t=q:w=1.0:g=-6, "    # Срезаем верха (для мягкости)
+    "alimiter=limit=1.0"
+)
+
+# НОВЫЙ ФИЛЬТР: Клубный туалет (приглушенный)
+EQ_FILTER_CLUB_TOILET = (
+    "lowpass=f=400:p=2, "                  # Сильно срезаем верха (глухо)
+    "equalizer=f=100:t=q:w=1.0:g=5, "      # Оставляем бубнеж
+    "alimiter=limit=1.0"
+)
+
 VOLUME_COMPRESSOR = "acompressor=threshold=0.9:ratio=5:attack=0.01:release=0.1:makeup=1.5"
 
 def get_processing_filter(mode, bass_type, volume):
@@ -51,13 +69,19 @@ def get_processing_filter(mode, bass_type, volume):
         elif mode == "super_slowed": return "asetrate=44100*0.70,aresample=44100"
         elif mode == "super_speedup": return "asetrate=44100*1.35,aresample=44100"
     
+    # Выбор баса
     if bass_type == "anabolic":
         base_filter = EQ_FILTER_ANABOLIC
     elif bass_type == "crush":
         base_filter = EQ_FILTER_CRUSH
+    elif bass_type == "warm":
+        base_filter = EQ_FILTER_WARM
+    elif bass_type == "club_toilet":
+        base_filter = EQ_FILTER_CLUB_TOILET
     else:
         base_filter = EQ_FILTER_OLD
     
+    # Скорости
     if mode == "normal": speed_filter = ""
     elif mode == "slowed": speed_filter = "asetrate=44100*0.85,aresample=44100,"
     elif mode == "speedup": speed_filter = "asetrate=44100*1.15,aresample=44100,"
@@ -87,6 +111,8 @@ def get_bass_menu():
         types.InlineKeyboardButton("🔥 Обычный басбуст", callback_data="bass_old"),
         types.InlineKeyboardButton("🧪 Anabolic", callback_data="bass_anabolic"),
         types.InlineKeyboardButton("💥 CRUSH (Broken Vinyl)", callback_data="bass_crush"),
+        types.InlineKeyboardButton("☕ Тёплый (По скрину)", callback_data="bass_warm"),
+        types.InlineKeyboardButton("🚽 Клубный туалет", callback_data="bass_club_toilet"),
         types.InlineKeyboardButton("🔊 Просто громче", callback_data="bass_volume"),
         types.InlineKeyboardButton("⏱ Только скорость", callback_data="bass_speed_only"),
         types.InlineKeyboardButton("🔙 Назад в меню", callback_data="back_to_main")
@@ -202,7 +228,8 @@ def register_handlers(bot):
         
         user_data[chat_id]["bass_type"] = bass_type
         
-        if bass_type in ["crush", "anabolic"]:
+        # Для всех режимов, кроме громкости и скорости, фиксируем громкость 100
+        if bass_type not in ["volume", "speed_only"]:
             user_data[chat_id]["volume"] = 100
             user_data[chat_id]["state"] = "waiting_speed"
             bot.edit_message_text(f"Выбран режим {bass_type.upper()}. Громкость зафиксирована (100).\nВыбери скорость:", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_speed_menu())
@@ -265,6 +292,10 @@ def register_handlers(bot):
                     bass_name = "CRUSH"
                 elif data['bass_type'] == "anabolic":
                     bass_name = "ANABOLIC"
+                elif data['bass_type'] == "warm":
+                    bass_name = "WARM"
+                elif data['bass_type'] == "club_toilet":
+                    bass_name = "CLUB TOILET"
                 elif data['bass_type'] == "speed_only":
                     bass_name = "SPEED ONLY"
                 else:
