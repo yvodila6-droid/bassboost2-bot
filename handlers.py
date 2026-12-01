@@ -72,7 +72,7 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
-# --- ПАРСИНГ SOUNDCLOUD ДЛЯ ПОЛУЧЕНИЯ MP3 ---
+# --- ПАРСИНГ SOUNDCLOUD ---
 def get_mp3_url(track_url):
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -80,21 +80,14 @@ def get_mp3_url(track_url):
     try:
         response = requests.get(track_url, headers=headers, timeout=15)
         html = response.text
-        
-        # Ищем stream_url в JSON внутри HTML
-        # SoundCloud хранит его в виде "stream_url":"https://..."
         match = re.search(r'"stream_url":"(https://[^"]+)"', html)
         if match:
-            stream_url = match.group(1)
-            return stream_url
-        else:
-            return None
-    except Exception as e:
-        print(f"Parse error: {e}")
+            return match.group(1)
+        return None
+    except:
         return None
 
 # --- ИНТЕРФЕЙС ---
-
 def get_main_menu():
     markup = types.InlineKeyboardMarkup(row_width=2)
     markup.add(
@@ -133,17 +126,15 @@ def get_speed_menu():
 def register_handlers(bot):
     database.init_db()
 
-    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ПО SOUNDCLOUD) ======
+    # ====== ИНЛАЙН РЕЖИМ (ПАРСИНГ SOUNDCLOUD) ======
     @bot.inline_handler(func=lambda query: len(query.query) > 2)
     def inline_search(query):
         search_term = query.query
-        # Используем поиск через SoundCloud (простой парсинг)
         url = f"https://soundcloud.com/search/sounds?q={urllib.parse.quote(search_term)}"
         headers = {"User-Agent": "Mozilla/5.0"}
         try:
             response = requests.get(url, headers=headers, timeout=10)
             html = response.text
-            # Ищем ссылки на треки
             pattern = r'href="(/[^/]+/[^/]+)"'
             matches = re.findall(pattern, html)
             tracks = []
@@ -176,7 +167,7 @@ def register_handlers(bot):
             print(f"Inline error: {e}")
             bot.answer_inline_query(query.id, [])
 
-    # ====== СКАЧИВАНИЕ ЧЕРЕЗ ПАРСИНГ ======
+    # ====== СКАЧИВАНИЕ ИЗ ИНЛАЙНА ======
     @bot.callback_query_handler(func=lambda call: call.data.startswith('dl_'))
     def download_and_process(call):
         chat_id = call.message.chat.id
@@ -191,7 +182,6 @@ def register_handlers(bot):
             
         bot.edit_message_text("⏳ Скачиваю MP3...", chat_id=chat_id, message_id=msg.message_id)
         
-        # Скачиваем MP3
         try:
             response = requests.get(mp3_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
             file_path = os.path.join(TEMP_DIR, f"dl_{uuid.uuid4()}.mp3")
