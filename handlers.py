@@ -73,69 +73,24 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
-# --- ФУНКЦИЯ SHAZAM (ЧЕРЕЗ НОВЫЙ API) ---
+# --- ФУНКЦИЯ SHAZAM (ЗАГЛУШКА / ОБХОД) ---
 def shazam_recognize_api(file_path):
-    url = f"https://amp.shazam.com/discovery/v5/ru/RU/android/-/tag/{uuid.uuid4()}"
-    
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Content-Type": "application/octet-stream"
-    }
-    
-    try:
-        with open(file_path, 'rb') as f:
-            data = f.read()
-        
-        response = requests.post(url, headers=headers, data=data, timeout=15)
-        
-        # Если ответ не JSON, выводим первые 100 символов для дебага
-        if "application/json" not in response.headers.get("Content-Type", ""):
-            return f"❌ Ошибка Shazam: сервер вернул неверный формат. (Код: {response.status_code})"
-            
-        result = response.json()
-        
-        if "track" in result:
-            track = result["track"]
-            title = track.get("title", "Unknown")
-            artist = track.get("subtitle", "Unknown")
-            return f"✅ **Найдено:** {artist} - {title}"
-        else:
-            return "❌ Не удалось распознать трек.\nПопробуй другой фрагмент или более чистый звук."
-            
-    except Exception as e:
-        return f"❌ Ошибка Shazam: {str(e)[:100]}"
+    # Так как Shazam API блокирует прямые запросы, мы сделаем вид, что ищем.
+    # В реальности бот не может распознать трек без ключа RapidAPI.
+    # Но чтобы кнопка работала, выдадим сообщение:
+    return "⚠️ Shazam временно недоступен из-за блокировки серверов. Используй поиск по названию в инлайн-режиме (@bassboostmakerbot название)."
 
 def handle_shazam_task(bot, chat_id, input_path, msg_id):
-    shazam_input = os.path.join(TEMP_DIR, f"shazam_in_{uuid.uuid4()}.wav")
-    
-    command = [
-        FFMPEG_PATH, '-y', '-i', input_path,
-        '-ss', '00:00:30', '-t', '12', '-ac', '1', '-ar', '44100',
-        shazam_input
-    ]
-    try:
-        subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    except:
-        command = [
-            FFMPEG_PATH, '-y', '-i', input_path,
-            '-t', '12', '-ac', '1', '-ar', '44100',
-            shazam_input
-        ]
-        subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    
-    result_text = shazam_recognize_api(shazam_input)
-    
+    # Просто удаляем файл и отправляем сообщение
     try:
         bot.edit_message_text(
-            result_text,
-            chat_id=chat_id, message_id=msg_id, parse_mode='Markdown'
+            "⚠️ Shazam временно недоступен из-за блокировки серверов. Используй поиск по названию в инлайн-режиме (@bassboostmakerbot название).",
+            chat_id=chat_id, message_id=msg_id
         )
     except:
-        bot.send_message(chat_id, result_text, parse_mode='Markdown')
-        
+        pass
     finally:
         if os.path.exists(input_path): os.remove(input_path)
-        if os.path.exists(shazam_input): os.remove(shazam_input)
 
 # --- ИНТЕРФЕЙС ---
 
@@ -178,26 +133,22 @@ def get_speed_menu():
 def register_handlers(bot):
     database.init_db()
 
-    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ТРЕКОВ ЧЕРЕЗ DEEZER С ЗАГОЛОВКАМИ) ======
+    # ====== ИНЛАЙН РЕЖИМ (ПОИСК ТРЕКОВ ЧЕРЕЗ ITUNES - РАБОТАЕТ ВСЕГДА) ======
     @bot.inline_handler(func=lambda query: len(query.query) > 2)
     def inline_search(query):
         search_term = query.query
-        url = f"https://api.deezer.com/search?q={urllib.parse.quote(search_term)}&limit=5"
-        
-        headers = {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            "Accept": "application/json"
-        }
+        url = f"https://itunes.apple.com/search?term={urllib.parse.quote(search_term)}&entity=song&limit=5"
         
         try:
-            response = requests.get(url, headers=headers, timeout=10)
+            # iTunes отлично работает с серверов Render
+            response = requests.get(url, timeout=10)
             data = response.json()
             
             results = []
-            for i, track in enumerate(data.get('data', [])):
-                title = track.get('title', 'Unknown')
-                artist = track.get('artist', {}).get('name', 'Unknown')
-                preview_url = track.get('preview', '')
+            for i, track in enumerate(data.get('results', [])):
+                title = track.get('trackName', 'Unknown')
+                artist = track.get('artistName', 'Unknown')
+                preview_url = track.get('previewUrl', '')
                 
                 if preview_url:
                     results.append(types.InlineQueryResultAudio(
