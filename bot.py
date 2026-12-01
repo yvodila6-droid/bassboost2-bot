@@ -4,10 +4,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from handlers import register_handlers
 
-BOT_TOKEN = os.getenv("BOT_TOKEN")
-if not BOT_TOKEN:
-    print("ОШИБКА: BOT_TOKEN не задан!")
-    exit(1)
+# ТОКЕН ВПИСАН ПРЯМО СЮДА
+BOT_TOKEN = "9013380426:AAFfQvuBjg-bqe-kqSd1mZawjFFkgnCBV_o"
 
 bot = telebot.TeleBot(BOT_TOKEN)
 register_handlers(bot)
