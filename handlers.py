@@ -7,7 +7,8 @@ import imageio_ffmpeg
 import database
 import urllib.parse
 import requests
-import re
+import threading
+import time
 
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 TEMP_DIR = "temp_audio"
@@ -72,20 +73,40 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
-# --- ПАРСИНГ SOUNDCLOUD ---
-def get_mp3_url(track_url):
+# --- СКАЧИВАНИЕ MP3 (через SoundCloud API) ---
+def download_mp3_from_api(track_id):
+    RAPIDAPI_KEY = "095304095amsh247595d57372b1dp1b59e5jsn2e1114ca1fa3"
+    url = f"https://soundcloud-api4.p.rapidapi.com/api/tracks/{track_id}"
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        "x-rapidapi-host": "soundcloud-api4.p.rapidapi.com",
+        "x-rapidapi-key": RAPIDAPI_KEY
     }
     try:
-        response = requests.get(track_url, headers=headers, timeout=15)
-        html = response.text
-        match = re.search(r'"stream_url":"(https://[^"]+)"', html)
-        if match:
-            return match.group(1)
+        response = requests.get(url, headers=headers, timeout=15)
+        data = response.json()
+        stream_url = data.get('stream_url')
+        if stream_url:
+            return stream_url
         return None
-    except:
+    except Exception as e:
+        print(f"Download API error: {e}")
         return None
+
+# --- АНИМАЦИЯ ---
+def animate_waiting(bot, chat_id, message_id, stop_event):
+    frames = ["⏳", "⌛"]
+    i = 0
+    while not stop_event.is_set():
+        try:
+            bot.edit_message_text(
+                f"{frames[i % len(frames)]} Скачиваю трек...",
+                chat_id=chat_id,
+                message_id=message_id
+            )
+        except:
+            pass
+        i += 1
+        time.sleep(0.5)
 
 # --- ИНТЕРФЕЙС ---
 def get_main_menu():
@@ -126,39 +147,39 @@ def get_speed_menu():
 def register_handlers(bot):
     database.init_db()
 
-    # ====== ИНЛАЙН РЕЖИМ (ПАРСИНГ SOUNDCLOUD) ======
+    # ====== ИНЛАЙН РЕЖИМ ======
     @bot.inline_handler(func=lambda query: len(query.query) > 2)
     def inline_search(query):
         search_term = query.query
-        url = f"https://soundcloud.com/search/sounds?q={urllib.parse.quote(search_term)}"
-        headers = {"User-Agent": "Mozilla/5.0"}
+        RAPIDAPI_KEY = "095304095amsh247595d57372b1dp1b59e5jsn2e1114ca1fa3" 
+        url = f"https://soundcloud-api4.p.rapidapi.com/api/search/tracks?query={urllib.parse.quote(search_term)}&limit=5"
+        
+        headers = {
+            "x-rapidapi-host": "soundcloud-api4.p.rapidapi.com",
+            "x-rapidapi-key": RAPIDAPI_KEY
+        }
+        
         try:
-            response = requests.get(url, headers=headers, timeout=10)
-            html = response.text
-            pattern = r'href="(/[^/]+/[^/]+)"'
-            matches = re.findall(pattern, html)
-            tracks = []
-            seen = set()
-            for m in matches:
-                if m.count('/') == 2 and not m.startswith('/search'):
-                    if m not in seen:
-                        seen.add(m)
-                        tracks.append(m)
-            
+            response = requests.get(url, headers=headers, timeout=15)
+            data = response.json()
             results = []
-            for i, track_path in enumerate(tracks[:5]):
-                full_url = f"https://soundcloud.com{track_path}"
-                title = track_path.split('/')[-1].replace('-', ' ').title()
+            tracks = data.get('collection', [])
+            
+            for i, track in enumerate(tracks):
+                title = track.get('title', 'Unknown')
+                artist = track.get('user', {}).get('username', 'Unknown')
+                permalink = track.get('permalink_url', '')
+                track_id = track.get('id', '')
                 
                 results.append(types.InlineQueryResultArticle(
                     id=str(i),
-                    title=title,
-                    description="Нажми, чтобы скачать и обработать",
+                    title=f"{artist} - {title}",
+                    description="Нажми, чтобы обработать",
                     input_message_content=types.InputTextMessageContent(
-                        message_text=f"🎵 {title}\n🔗 {full_url}"
+                        message_text=f"🎵 {artist} - {title}\n🔗 {permalink}"
                     ),
                     reply_markup=types.InlineKeyboardMarkup().add(
-                        types.InlineKeyboardButton("🎧 Скачать и обработать", callback_data=f"dl_{full_url}")
+                        types.InlineKeyboardButton("🎧 Обработать", callback_data=f"proc_{track_id}")
                     )
                 ))
             
@@ -167,23 +188,31 @@ def register_handlers(bot):
             print(f"Inline error: {e}")
             bot.answer_inline_query(query.id, [])
 
-    # ====== СКАЧИВАНИЕ ИЗ ИНЛАЙНА ======
-    @bot.callback_query_handler(func=lambda call: call.data.startswith('dl_'))
-    def download_and_process(call):
+    # ====== ОБРАБОТКА КНОПКИ "ОБРАБОТАТЬ" ======
+    @bot.callback_query_handler(func=lambda call: call.data.startswith('proc_'))
+    def process_from_inline(call):
         chat_id = call.message.chat.id
-        track_url = call.data.replace('dl_', '')
+        track_id = call.data.replace('proc_', '')
         
-        msg = bot.send_message(chat_id, "⏳ Ищу прямую ссылку на MP3...")
+        msg = bot.send_message(chat_id, "⏳ Скачиваю трек...")
+        stop_event = threading.Event()
+        anim_thread = threading.Thread(target=animate_waiting, args=(bot, chat_id, msg.message_id, stop_event))
+        anim_thread.start()
         
-        mp3_url = get_mp3_url(track_url)
-        if not mp3_url:
-            bot.edit_message_text("❌ Не удалось получить ссылку на MP3. Попробуй другой трек.", chat_id=chat_id, message_id=msg.message_id)
+        stream_url = download_mp3_from_api(track_id)
+        stop_event.set()
+        
+        if not stream_url:
+            bot.edit_message_text(
+                "❌ Не удалось получить прямую ссылку на MP3.\nПопробуй другой трек.",
+                chat_id=chat_id,
+                message_id=msg.message_id
+            )
             return
             
-        bot.edit_message_text("⏳ Скачиваю MP3...", chat_id=chat_id, message_id=msg.message_id)
-        
+        # Скачиваем MP3
         try:
-            response = requests.get(mp3_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+            response = requests.get(stream_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
             file_path = os.path.join(TEMP_DIR, f"dl_{uuid.uuid4()}.mp3")
             with open(file_path, 'wb') as f:
                 f.write(response.content)
