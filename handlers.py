@@ -40,7 +40,6 @@ EQ_FILTER_CRUSH = (
     "alimiter=limit=1.0"
 )
 
-# Warm Cloud (Твой любимый)
 EQ_FILTER_WARM = (
     "equalizer=f=60:t=q:w=1.0:g=15, "
     "equalizer=f=150:t=q:w=1.0:g=12, "
@@ -49,14 +48,6 @@ EQ_FILTER_WARM = (
     "equalizer=f=3000:t=q:w=1.0:g=-5, "
     "equalizer=f=8000:t=q:w=1.0:g=-10, "
     "lowpass=f=12000:p=2, "
-    "alimiter=limit=1.0"
-)
-
-# Клубный туалет (Под водой)
-EQ_FILTER_CLUB_TOILET = (
-    "lowpass=f=500:p=2, "                  # Сильно режем верх
-    "equalizer=f=100:t=q:w=1.0:g=10, "     # Оставляем бубнеж
-    "aecho=0.9:0.9:1000:0.5, "             # Сильное эхо (ощущение воды)
     "alimiter=limit=1.0"
 )
 
@@ -79,8 +70,6 @@ def get_processing_filter(mode, bass_type, volume):
         base_filter = EQ_FILTER_CRUSH
     elif bass_type == "warm":
         base_filter = EQ_FILTER_WARM
-    elif bass_type == "club_toilet":
-        base_filter = EQ_FILTER_CLUB_TOILET
     else:
         base_filter = EQ_FILTER_OLD
     
@@ -95,21 +84,33 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
-# --- АНИМАЦИЯ ОЖИДАНИЯ ---
+# --- АНИМАЦИЯ ---
 def animate_waiting(bot, chat_id, message_id, stop_event):
-    frames = ["⏳", "⌛", "🔄", "⚙️"]
-    i = 0
+    # Анимация заполнения полоски
+    bar_length = 10
     while not stop_event.is_set():
-        try:
-            bot.edit_message_text(
-                f"{frames[i % len(frames)]} Обрабатываю трек... Пожалуйста, подожди.",
-                chat_id=chat_id,
-                message_id=message_id
-            )
-        except:
-            pass
-        i += 1
-        time.sleep(0.5)
+        for i in range(bar_length + 1):
+            if stop_event.is_set():
+                break
+            bar = "▰" * i + "▱" * (bar_length - i)
+            # Меняем текст в зависимости от заполнения
+            if i < 3:
+                text = "🔍 Анализирую частоты..."
+            elif i < 7:
+                text = "⚙️ Накручиваю басы и эффекты..."
+            else:
+                text = "📦 Финализирую трек..."
+            
+            try:
+                bot.edit_message_text(
+                    f"**{text}**\n\n`{bar}`",
+                    chat_id=chat_id,
+                    message_id=message_id,
+                    parse_mode='Markdown'
+                )
+            except:
+                pass
+            time.sleep(0.4) # Скорость анимации
 
 # --- ИНТЕРФЕЙС ---
 
@@ -130,7 +131,6 @@ def get_bass_menu():
         types.InlineKeyboardButton("🧪 Anabolic", callback_data="bass_anabolic"),
         types.InlineKeyboardButton("💥 CRUSH (Broken Vinyl)", callback_data="bass_crush"),
         types.InlineKeyboardButton("✨ Warm Cloud", callback_data="bass_warm"),
-        types.InlineKeyboardButton("🌊 Underwater (Клуб)", callback_data="bass_club_toilet"),
         types.InlineKeyboardButton("🔊 Просто громче", callback_data="bass_volume"),
         types.InlineKeyboardButton("⏱ Только скорость", callback_data="bass_speed_only"),
         types.InlineKeyboardButton("🔙 Назад в меню", callback_data="back_to_main")
@@ -157,23 +157,31 @@ def register_handlers(bot):
     def start_message(message):
         bot.send_message(
             message.chat.id, 
-            "Привет! 🎧 Я бот для создания мощных ремиксов.\n\n"
-            "Просто отправь мне трек или видео, и я его обработаю!", 
+            "🌟 **Добро пожаловать в BassBoost Bot!** 🌟\n\n"
+            "Я помогу тебе сделать из любого трека настоящий шедевр для эдитов. "
+            "Просто отправь мне аудио или видео, и я наложу мощные эффекты.", 
+            parse_mode='Markdown',
             reply_markup=get_main_menu()
         )
 
     @bot.callback_query_handler(func=lambda call: call.data == "back_to_main")
     def back_to_main(call):
-        bot.edit_message_text("Главное меню:", chat_id=call.message.chat.id, message_id=call.message.message_id, reply_markup=get_main_menu())
+        bot.edit_message_text(
+            "🏠 **Главное меню**\n\nВыбери действие:", 
+            chat_id=call.message.chat.id, 
+            message_id=call.message.message_id, 
+            parse_mode='Markdown',
+            reply_markup=get_main_menu()
+        )
 
     @bot.callback_query_handler(func=lambda call: call.data == "menu_favs")
     def show_favorites(call):
         favs = database.get_favorites(call.message.chat.id)
         if not favs:
-            bot.answer_callback_query(call.id, "У тебя пока нет избранных треков.")
+            bot.answer_callback_query(call.id, "😔 У тебя пока нет избранных треков.")
             return
         
-        bot.answer_callback_query(call.id, "Загружаю...")
+        bot.answer_callback_query(call.id, "📥 Загружаю избранное...")
         for file_id, caption in favs:
             bot.send_audio(call.message.chat.id, file_id, caption=caption)
 
@@ -182,7 +190,13 @@ def register_handlers(bot):
         chat_id = call.message.chat.id
         if chat_id in user_data:
             del user_data[chat_id] 
-        bot.edit_message_text("Просто отправь мне аудио или видео файл в чат!", chat_id=chat_id, message_id=call.message.message_id, reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main")))
+        bot.edit_message_text(
+            "📤 **Загрузка файла**\n\nПросто отправь мне аудио или видео, и я начну магию!", 
+            chat_id=chat_id, 
+            message_id=call.message.message_id, 
+            parse_mode='Markdown',
+            reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main"))
+        )
 
     @bot.callback_query_handler(func=lambda call: call.data.startswith('preset_'))
     def handle_preset(call):
@@ -191,10 +205,22 @@ def register_handlers(bot):
         
         if preset == "volume":
             user_data[chat_id] = {"bass_type": "volume", "state": "waiting_volume"}
-            bot.edit_message_text("🎚 Напиши уровень громкости от 0 до 1000:", chat_id=chat_id, message_id=call.message.message_id, reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main")))
+            bot.edit_message_text(
+                "🎚 **Уровень громкости**\n\nНапиши число от 0 до 1000 (100 — как в оригинале):", 
+                chat_id=chat_id, 
+                message_id=call.message.message_id, 
+                parse_mode='Markdown',
+                reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main"))
+            )
         elif preset == "speed":
             user_data[chat_id] = {"bass_type": "speed_only", "state": "waiting_speed"}
-            bot.edit_message_text("⏱ Выбери скорость (громкость не изменится):", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_speed_menu())
+            bot.edit_message_text(
+                "⏱ **Только скорость**\n\nВыбери, как изменить темп трека (громкость останется прежней):", 
+                chat_id=chat_id, 
+                message_id=call.message.message_id, 
+                parse_mode='Markdown',
+                reply_markup=get_speed_menu()
+            )
 
     @bot.message_handler(content_types=['audio', 'document', 'voice', 'video'])
     def handle_media(message):
@@ -217,10 +243,10 @@ def register_handlers(bot):
             is_video = True
             
         if not file_info:
-            bot.reply_to(message, "Пожалуйста, отправь аудио или видео.")
+            bot.reply_to(message, "⚠️ Пожалуйста, отправь аудио или видео.")
             return
 
-        msg = bot.reply_to(message, "⏳ Скачиваю файл...")
+        msg = bot.reply_to(message, "📥 Скачиваю файл...")
         
         input_path = os.path.join(TEMP_DIR, f"{uuid.uuid4()}{ext}")
         downloaded_file = bot.download_file(file_info.file_path)
@@ -235,9 +261,14 @@ def register_handlers(bot):
             
         user_data[message.chat.id] = {"path": input_path, "state": "waiting_bass_type", "name": original_name}
         
-        text = "✅ Видео получено! (Звук будет извлечен)\n" if is_video else "✅ Файл получен!\n"
-        bot.edit_message_text(text + "Выбери тип обработки:", chat_id=message.chat.id, message_id=msg.message_id, reply_markup=get_bass_menu())
-
+        text = "🎬 **Видео получено!** (Звук будет извлечен)\n\n" if is_video else "✅ **Файл получен!**\n\n"
+        bot.edit_message_text(
+            text + "Выбери стиль обработки:", 
+            chat_id=message.chat.id, 
+            message_id=msg.message_id, 
+            parse_mode='Markdown',
+            reply_markup=get_bass_menu()
+        )
 
     @bot.callback_query_handler(func=lambda call: call.data.startswith('bass_'))
     def handle_bass_choice(call):
@@ -249,14 +280,31 @@ def register_handlers(bot):
         if bass_type not in ["volume", "speed_only"]:
             user_data[chat_id]["volume"] = 100
             user_data[chat_id]["state"] = "waiting_speed"
-            bot.edit_message_text(f"Выбран режим {bass_type.upper()}. Громкость зафиксирована (100).\nВыбери скорость:", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_speed_menu())
+            bot.edit_message_text(
+                f"🎛 **Выбран режим: {bass_type.upper()}**\n\nГромкость зафиксирована на 100. Теперь выбери скорость:", 
+                chat_id=chat_id, 
+                message_id=call.message.message_id, 
+                parse_mode='Markdown',
+                reply_markup=get_speed_menu()
+            )
         elif bass_type == "speed_only":
             user_data[chat_id]["state"] = "waiting_speed"
-            bot.edit_message_text("Выбран режим: только скорость.\nВыбери скорость:", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_speed_menu())
+            bot.edit_message_text(
+                "⏱ **Только скорость**\n\nВыбери, как изменить темп трека:", 
+                chat_id=chat_id, 
+                message_id=call.message.message_id, 
+                parse_mode='Markdown',
+                reply_markup=get_speed_menu()
+            )
         else:
             user_data[chat_id]["state"] = "waiting_volume"
-            bot.edit_message_text("🎚 Напиши уровень громкости от 0 до 1000:", chat_id=chat_id, message_id=call.message.message_id, reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main")))
-
+            bot.edit_message_text(
+                "🎚 **Уровень громкости**\n\nНапиши число от 0 до 1000:", 
+                chat_id=chat_id, 
+                message_id=call.message.message_id, 
+                parse_mode='Markdown',
+                reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main"))
+            )
 
     @bot.message_handler(func=lambda message: message.text and message.text.strip().isdigit() and user_data.get(message.chat.id, {}).get("state") == "waiting_volume")
     def handle_volume(message):
@@ -269,8 +317,12 @@ def register_handlers(bot):
         user_data[chat_id]["volume"] = volume
         user_data[chat_id]["state"] = "waiting_speed"
         
-        bot.reply_to(message, "✅ Громкость установлена.\nВыбери скорость:", reply_markup=get_speed_menu())
-
+        bot.reply_to(
+            message, 
+            "✅ **Громкость установлена.**\n\nТеперь выбери скорость:", 
+            parse_mode='Markdown',
+            reply_markup=get_speed_menu()
+        )
 
     @bot.callback_query_handler(func=lambda call: call.data.startswith('speed_'))
     def handle_speed_choice(call):
@@ -278,8 +330,7 @@ def register_handlers(bot):
         mode = call.data.split('_', 1)[1]
         user_data[chat_id]["mode"] = mode
         
-        # Запускаем анимацию ожидания
-        msg = bot.send_message(chat_id, "⏳ Обрабатываю трек... Пожалуйста, подожди.")
+        msg = bot.send_message(chat_id, "⏳ Начинаю обработку...")
         stop_event = threading.Event()
         anim_thread = threading.Thread(target=animate_waiting, args=(bot, chat_id, msg.message_id, stop_event))
         anim_thread.start()
@@ -320,15 +371,16 @@ def register_handlers(bot):
                     bass_name = "ANABOLIC"
                 elif data['bass_type'] == "warm":
                     bass_name = "WARM CLOUD"
-                elif data['bass_type'] == "club_toilet":
-                    bass_name = "UNDERWATER"
                 elif data['bass_type'] == "speed_only":
                     bass_name = "SPEED ONLY"
                 else:
                     bass_name = "BASS"
                     
                 track_name = data['name']
-                caption_text = f"🎵 {track_name}\n🔥 Стиль: {bass_name} | Скорость: {mode_name}"
+                
+                # Форматирование названия (как на скрине)
+                # Используем звездочки и сердечки
+                caption_text = f"🎵 {track_name}\n\n🔥 **Стиль:** {bass_name}\n⚡ **Скорость:** {mode_name}"
                 
                 markup = types.InlineKeyboardMarkup(row_width=2)
                 markup.add(
@@ -340,13 +392,11 @@ def register_handlers(bot):
                 sent_msg = bot.send_audio(
                     chat_id, audio, 
                     caption=caption_text,
-                    title=f"{bass_name} {track_name}",
+                    title=f"꧁ {bass_name} {track_name} ꧂",  # Красивое название с символами
                     performer="BassBoost Bot",
-                    reply_markup=markup
+                    reply_markup=markup,
+                    parse_mode='Markdown'
                 )
-                
-                # Сохраняем путь к файлу, чтобы "Ещё раз" мог его использовать
-                user_data[chat_id]["last_path"] = input_path
                 
         except subprocess.CalledProcessError as e:
             bot.send_message(chat_id, f"❌ Ошибка при обработке.")
@@ -367,17 +417,19 @@ def register_handlers(bot):
             user_data[chat_id]["keep_data"] = True
             
             bot.edit_message_text(
-                "✅ Трек готов к повторной обработке!\nВыбери новый режим:",
-                chat_id=chat_id,
-                message_id=call.message.message_id,
+                "🔄 **Повторная обработка**\n\nВыбери новый режим для этого же трека:", 
+                chat_id=chat_id, 
+                message_id=call.message.message_id, 
+                parse_mode='Markdown',
                 reply_markup=get_bass_menu()
             )
         else:
             bot.answer_callback_query(call.id, "❌ Трек не найден. Отправь новый.")
             bot.edit_message_text(
-                "Главное меню:",
-                chat_id=chat_id,
-                message_id=call.message.message_id,
+                "🏠 **Главное меню**", 
+                chat_id=chat_id, 
+                message_id=call.message.message_id, 
+                parse_mode='Markdown',
                 reply_markup=get_main_menu()
             )
 
