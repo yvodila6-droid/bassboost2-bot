@@ -7,6 +7,7 @@ import imageio_ffmpeg
 import database
 import time
 import threading
+import random
 
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 TEMP_DIR = "temp_audio"
@@ -84,33 +85,43 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
+# --- КРАСИВЫЕ ШРИФТЫ (Рандом) ---
+def stylize_text(text):
+    # Наборы символов для "красивого" шрифта
+    styles = [
+        str.maketrans("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", "ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ"),
+        str.maketrans("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", "αβ¢∂єfgнιנкℓмησρqяѕтυνωχуzαβ¢∂єfgнιנкℓмησρqяѕтυνωχуz"),
+        str.maketrans("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", "ąცƈɖɛʄɠɧıʝƙƖɱŋơ℘ყཞʂɬų۷ῳҳყʑąცƈɖɛʄɠɧıʝƙƖɱŋơ℘ყཞʂɬų۷ῳҳყʑ")
+    ]
+    style = random.choice(styles)
+    return text.translate(style)
+
 # --- АНИМАЦИЯ ---
 def animate_waiting(bot, chat_id, message_id, stop_event):
-    # Анимация заполнения полоски
     bar_length = 10
+    i = 0
     while not stop_event.is_set():
-        for i in range(bar_length + 1):
-            if stop_event.is_set():
-                break
-            bar = "▰" * i + "▱" * (bar_length - i)
-            # Меняем текст в зависимости от заполнения
-            if i < 3:
-                text = "🔍 Анализирую частоты..."
-            elif i < 7:
-                text = "⚙️ Накручиваю басы и эффекты..."
-            else:
-                text = "📦 Финализирую трек..."
-            
-            try:
-                bot.edit_message_text(
-                    f"**{text}**\n\n`{bar}`",
-                    chat_id=chat_id,
-                    message_id=message_id,
-                    parse_mode='Markdown'
-                )
-            except:
-                pass
-            time.sleep(0.4) # Скорость анимации
+        bar = "▰" * i + "▱" * (bar_length - i)
+        if i < 3:
+            text = "🔍 Анализирую частоты..."
+        elif i < 7:
+            text = "⚙️ Накручиваю басы и эффекты..."
+        else:
+            text = "📦 Финализирую трек..."
+        
+        try:
+            bot.edit_message_text(
+                f"**{text}**\n\n`{bar}`",
+                chat_id=chat_id,
+                message_id=message_id,
+                parse_mode='Markdown'
+            )
+        except:
+            pass
+        i += 1
+        if i > bar_length:
+            i = bar_length # Застываем на 100% перед отправкой
+        time.sleep(0.5)
 
 # --- ИНТЕРФЕЙС ---
 
@@ -378,9 +389,11 @@ def register_handlers(bot):
                     
                 track_name = data['name']
                 
-                # Форматирование названия (как на скрине)
-                # Используем звездочки и сердечки
-                caption_text = f"🎵 {track_name}\n\n🔥 **Стиль:** {bass_name}\n⚡ **Скорость:** {mode_name}"
+                # --- РАНДОМНЫЙ КРАСИВЫЙ ШРИФТ ---
+                stylized_name = stylize_text(track_name)
+                
+                # --- ТОЛЬКО НАЗВАНИЕ, БЕЗ УПОМИНАНИЯ БОТА ---
+                caption_text = f"🎵 **{stylized_name}**\n\n🔥 **Стиль:** {bass_name}\n⚡ **Скорость:** {mode_name}"
                 
                 markup = types.InlineKeyboardMarkup(row_width=2)
                 markup.add(
@@ -392,8 +405,8 @@ def register_handlers(bot):
                 sent_msg = bot.send_audio(
                     chat_id, audio, 
                     caption=caption_text,
-                    title=f"꧁ {bass_name} {track_name} ꧂",  # Красивое название с символами
-                    performer="BassBoost Bot",
+                    title=stylized_name,  # ТОЛЬКО НАЗВАНИЕ
+                    performer="",         # Пустой исполнитель
                     reply_markup=markup,
                     parse_mode='Markdown'
                 )
