@@ -7,6 +7,7 @@ import imageio_ffmpeg
 import database
 import urllib.parse
 import requests
+import re
 
 FFMPEG_PATH = imageio_ffmpeg.get_ffmpeg_exe()
 TEMP_DIR = "temp_audio"
@@ -71,39 +72,34 @@ def get_processing_filter(mode, bass_type, volume):
         final = speed_filter + final
     return final
 
-# --- СКАЧИВАНИЕ ЧЕРЕЗ COBALT ---
-def download_with_cobalt(url):
-    cobalt_api = "https://api.cobalt.tools/api/json"
+# --- ПАРСИНГ SOUNDCLOUD (БЕЗ API) ---
+def parse_soundcloud(query):
+    url = f"https://soundcloud.com/search/sounds?q={urllib.parse.quote(query)}"
     headers = {
-        "Accept": "application/json",
-        "Content-Type": "application/json"
-    }
-    payload = {
-        "url": url,
-        "isAudioOnly": True
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     }
     try:
-        response = requests.post(cobalt_api, json=payload, headers=headers, timeout=20)
-        data = response.json()
-        if data.get("status") == "stream" or data.get("status") == "redirect":
-            return data.get("url")
-        else:
-            return None
+        response = requests.get(url, headers=headers, timeout=10)
+        html = response.text
+        
+        # Ищем ссылки на треки в HTML (простой парсинг)
+        # SoundCloud отдает JSON внутри HTML, но для простоты ищем ссылки
+        pattern = r'href="(/[^/]+/[^/]+)"'
+        matches = re.findall(pattern, html)
+        
+        # Фильтруем и убираем дубликаты
+        tracks = []
+        seen = set()
+        for m in matches:
+            if m.count('/') == 2 and not m.startswith('/search') and not m.startswith('/you'):
+                if m not in seen:
+                    seen.add(m)
+                    tracks.append(m)
+        
+        return tracks[:5]  # Возвращаем первые 5
     except Exception as e:
-        print(f"Cobalt error: {e}")
-        return None
-
-def download_mp3_from_url(url):
-    try:
-        response = requests.get(url, stream=True, timeout=30)
-        file_path = os.path.join(TEMP_DIR, f"dl_{uuid.uuid4()}.mp3")
-        with open(file_path, 'wb') as f:
-            for chunk in response.iter_content(chunk_size=8192):
-                f.write(chunk)
-        return file_path
-    except Exception as e:
-        print(f"Download error: {e}")
-        return None
+        print(f"Parse error: {e}")
+        return []
 
 # --- ИНТЕРФЕЙС ---
 
@@ -145,70 +141,31 @@ def get_speed_menu():
 def register_handlers(bot):
     database.init_db()
 
-    # ====== ИНЛАЙН РЕЖИМ ======
+    # ====== ИНЛАЙН РЕЖИМ (ПАРСИНГ SOUNDCLOUD) ======
     @bot.inline_handler(func=lambda query: len(query.query) > 2)
     def inline_search(query):
         search_term = query.query
-        RAPIDAPI_KEY = "095304095amsh247595d57372b1dp1b59e5jsn2e1114ca1fa3" 
-        url = f"https://soundcloud-api4.p.rapidapi.com/api/search/tracks?query={urllib.parse.quote(search_term)}&limit=5"
+        tracks = parse_soundcloud(search_term)
         
-        headers = {
-            "x-rapidapi-host": "soundcloud-api4.p.rapidapi.com",
-            "x-rapidapi-key": RAPIDAPI_KEY
-        }
-        
-        try:
-            response = requests.get(url, headers=headers, timeout=15)
-            data = response.json()
-            results = []
-            tracks = data.get('collection', [])
+        results = []
+        for i, track_path in enumerate(tracks):
+            full_url = f"https://soundcloud.com{track_path}"
+            # Формируем название из ссылки (заменяем дефисы на пробелы)
+            title = track_path.split('/')[-1].replace('-', ' ').title()
             
-            for i, track in enumerate(tracks):
-                title = track.get('title', 'Unknown')
-                artist = track.get('user', {}).get('username', 'Unknown')
-                permalink = track.get('permalink_url', '')
-                
-                results.append(types.InlineQueryResultArticle(
-                    id=str(i),
-                    title=f"{artist} - {title}",
-                    description="Нажми, чтобы скачать и обработать",
-                    input_message_content=types.InputTextMessageContent(
-                        message_text=f"🎵 {artist} - {title}\n🔗 [SoundCloud]({permalink})",
-                        parse_mode='Markdown'
-                    ),
-                    reply_markup=types.InlineKeyboardMarkup().add(
-                        types.InlineKeyboardButton("🎧 Скачать и обработать", callback_data=f"dl_{permalink}")
-                    )
-                ))
-            
-            bot.answer_inline_query(query.id, results, cache_time=5)
-        except Exception as e:
-            print(f"Inline error: {e}")
-            bot.answer_inline_query(query.id, [])
-
-    # ====== СКАЧИВАНИЕ ЧЕРЕЗ COBALT ======
-    @bot.callback_query_handler(func=lambda call: call.data.startswith('dl_'))
-    def download_and_process(call):
-        chat_id = call.message.chat.id
-        track_url = call.data.replace('dl_', '')
+            results.append(types.InlineQueryResultArticle(
+                id=str(i),
+                title=title,
+                description="Нажми, чтобы открыть в SoundCloud",
+                input_message_content=types.InputTextMessageContent(
+                    message_text=f"🎵 {title}\n🔗 {full_url}"
+                ),
+                reply_markup=types.InlineKeyboardMarkup().add(
+                    types.InlineKeyboardButton("🎧 Открыть в SoundCloud", url=full_url)
+                )
+            ))
         
-        msg = bot.send_message(chat_id, "⏳ Получаю ссылку на MP3 через Cobalt...")
-        
-        direct_url = download_with_cobalt(track_url)
-        if not direct_url:
-            bot.edit_message_text("❌ Cobalt не смог получить ссылку. Попробуй другой трек.", chat_id=chat_id, message_id=msg.message_id)
-            return
-            
-        bot.edit_message_text("⏳ Скачиваю MP3...", chat_id=chat_id, message_id=msg.message_id)
-        
-        mp3_path = download_mp3_from_url(direct_url)
-        if not mp3_path:
-            bot.edit_message_text("❌ Не удалось скачать MP3.", chat_id=chat_id, message_id=msg.message_id)
-            return
-            
-        user_data[chat_id] = {"path": mp3_path, "state": "waiting_bass_type", "name": "SoundCloud Track"}
-        
-        bot.edit_message_text("✅ Трек скачан! Выбери режим обработки:", chat_id=chat_id, message_id=msg.message_id, reply_markup=get_bass_menu())
+        bot.answer_inline_query(query.id, results, cache_time=5)
 
     # ====== ОСНОВНЫЕ ХЕНДЛЕРЫ ======
     @bot.message_handler(commands=['start'])
