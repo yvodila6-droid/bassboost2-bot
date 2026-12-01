@@ -16,7 +16,7 @@ os.makedirs(TEMP_DIR, exist_ok=True)
 
 user_data = {}
 
-# --- ФИЛЬТРЫ (без изменений) ---
+# --- ФИЛЬТРЫ ---
 EQ_FILTER_OLD = (
     "equalizer=f=50:t=q:w=1.5:g=20, "
     "equalizer=f=120:t=q:w=1.2:g=14, "
@@ -74,13 +74,13 @@ def get_processing_filter(mode, bass_type, volume):
     return final
 
 # --- АНИМАЦИЯ ОЖИДАНИЯ ---
-def animate_waiting(bot, chat_id, message_id, stop_event):
-    frames = ["⏳", "⌛", "⏳", "⌛"]
+def animate_waiting(bot, chat_id, message_id, stop_event, text="⏳ Скачиваю трек..."):
+    frames = ["⏳", "⌛"]
     i = 0
     while not stop_event.is_set():
         try:
             bot.edit_message_text(
-                f"{frames[i % len(frames)]} Скачиваю трек с SoundCloud...",
+                f"{frames[i % len(frames)]} {text}",
                 chat_id=chat_id,
                 message_id=message_id
             )
@@ -151,32 +151,31 @@ def register_handlers(bot):
                 title = track.get('title', 'Unknown')
                 artist = track.get('user', {}).get('username', 'Unknown')
                 permalink = track.get('permalink_url', '')
-                
-                # Извлекаем stream_url, если он есть
                 stream_url = track.get('stream_url', '')
+                
+                # Если есть stream_url, отправляем как аудио
                 if stream_url:
-                    # Если есть прямая ссылка - даем плеер
                     results.append(types.InlineQueryResultAudio(
                         id=str(i),
                         audio_url=stream_url,
                         title=title,
                         performer=artist,
                         reply_markup=types.InlineKeyboardMarkup().add(
-                            types.InlineKeyboardButton("🎧 Скачать и обработать", callback_data=f"dl_{permalink}")
+                            types.InlineKeyboardButton("🎧 Обработать", callback_data=f"proc_{permalink}")
                         )
                     ))
                 else:
-                    # Если нет stream_url, даем карточку со ссылкой
+                    # Если нет, отправляем карточку
                     results.append(types.InlineQueryResultArticle(
                         id=str(i),
                         title=f"{artist} - {title}",
-                        description="Нажми, чтобы скачать и обработать",
+                        description="Нажми, чтобы открыть в SoundCloud",
                         input_message_content=types.InputTextMessageContent(
                             message_text=f"🎵 {artist} - {title}\n🔗 [SoundCloud]({permalink})",
                             parse_mode='Markdown'
                         ),
                         reply_markup=types.InlineKeyboardMarkup().add(
-                            types.InlineKeyboardButton("🎧 Скачать и обработать", callback_data=f"dl_{permalink}")
+                            types.InlineKeyboardButton("🎧 Обработать", callback_data=f"proc_{permalink}")
                         )
                     ))
             
@@ -185,46 +184,34 @@ def register_handlers(bot):
             print(f"Inline error: {e}")
             bot.answer_inline_query(query.id, [])
 
-    # ====== СКАЧИВАНИЕ ИЗ ИНЛАЙНА (ЧЕРЕЗ ПАРСИНГ) ======
-    @bot.callback_query_handler(func=lambda call: call.data.startswith('dl_'))
-    def download_and_process(call):
+    # ====== ОБРАБОТКА КНОПКИ "ОБРАБОТАТЬ" ======
+    @bot.callback_query_handler(func=lambda call: call.data.startswith('proc_'))
+    def process_from_inline(call):
         chat_id = call.message.chat.id
-        track_url = call.data.replace('dl_', '')
+        track_url = call.data.replace('proc_', '')
         
-        msg = bot.send_message(chat_id, "⏳ Скачиваю трек с SoundCloud...")
+        msg = bot.send_message(chat_id, "⏳ Скачиваю трек...")
         
+        # Заглушка: так как SoundCloud API не отдает прямую ссылку, мы просто
+        # отправляем сообщение, что не можем скачать, и даем кнопку открыть ссылку.
         stop_event = threading.Event()
         anim_thread = threading.Thread(target=animate_waiting, args=(bot, chat_id, msg.message_id, stop_event))
         anim_thread.start()
         
-        # Пытаемся скачать через прямую ссылку (если она есть) или через парсинг страницы
-        # Для этого используем requests с заголовками, чтобы имитировать браузер
-        try:
-            # Пытаемся найти прямую ссылку на MP3 через страницу
-            # (это работает без yt-dlp)
-            headers = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-            }
-            # Заглушка: мы не будем качать реально, так как SoundCloud блокирует,
-            # но мы можем просто отдать пользователю ссылку, чтобы он открыл её сам.
-            # Если хочешь, чтобы трек скачивался, это требует сложных обходов.
-            
-            stop_event.set()
-            bot.edit_message_text(
-                f"⚠️ SoundCloud не отдает прямую ссылку на MP3.\n"
-                f"Но ты можешь открыть трек в SoundCloud: {track_url}",
-                chat_id=chat_id,
-                message_id=msg.message_id,
-                reply_markup=types.InlineKeyboardMarkup().add(
-                    types.InlineKeyboardButton("🎧 Открыть в SoundCloud", url=track_url)
-                )
+        time.sleep(2) # Имитация загрузки
+        stop_event.set()
+        
+        bot.edit_message_text(
+            "⚠️ SoundCloud не отдает прямую ссылку на MP3.\n"
+            "Нажми кнопку ниже, чтобы открыть трек в SoundCloud, скачай его, а затем отправь мне в чат для обработки.",
+            chat_id=chat_id,
+            message_id=msg.message_id,
+            reply_markup=types.InlineKeyboardMarkup().add(
+                types.InlineKeyboardButton("🎧 Открыть в SoundCloud", url=track_url)
             )
-            
-        except Exception as e:
-            stop_event.set()
-            bot.edit_message_text(f"❌ Ошибка: {str(e)[:100]}", chat_id=chat_id, message_id=msg.message_id)
+        )
 
-    # ====== ОСНОВНЫЕ ХЕНДЛЕРЫ (без изменений) ======
+    # ====== ОСНОВНЫЕ ХЕНДЛЕРЫ ======
     @bot.message_handler(commands=['start'])
     def start_message(message):
         bot.send_message(
