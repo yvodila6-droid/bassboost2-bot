@@ -58,7 +58,6 @@ FONTS = [
 def stylize_text(text, font_index):
     if font_index is None or font_index == 0:
         return text
-    # Ищем нужный шрифт по индексу
     count = 0
     for page in FONTS:
         for name, trans in page:
@@ -73,22 +72,17 @@ def stylize_text(text, font_index):
 def get_processing_filter(mode, bass_type, volume, timbre="normal", effect_8d=False, no_vocal=False):
     filters = []
     
-    # 1. 8D Эффект
     if effect_8d:
-        filters.append("apulsator=hz=0.1:pulsator=0.8:width=1") # Псевдо 8D (панорама)
+        filters.append("apulsator=hz=0.1:pulsator=0.8:width=1")
     
-    # 2. Удаление вокала (Karaoke)
     if no_vocal:
-        # Вычитаем центр (вокал)
         filters.append("pan=stereo|c0=c0-c1|c1=c1-c0")
     
-    # 3. Тембр (Писклявый/Грубый)
     if timbre == "pisklyavy":
-        filters.append("asetrate=44100*1.2,aresample=44100") # Ускорение + питч вверх
+        filters.append("asetrate=44100*1.2,aresample=44100")
     elif timbre == "grubyy":
-        filters.append("asetrate=44100*0.8,aresample=44100") # Замедление + питч вниз
+        filters.append("asetrate=44100*0.8,aresample=44100")
 
-    # 4. Базовый бас
     if bass_type == "anabolic":
         filters.append(EQ_FILTER_ANABOLIC)
     elif bass_type == "crush":
@@ -98,14 +92,12 @@ def get_processing_filter(mode, bass_type, volume, timbre="normal", effect_8d=Fa
     else:
         filters.append(EQ_FILTER_OLD)
     
-    # 5. Скорость (если не выбран тембр)
     if timbre == "normal":
         if mode == "slowed": filters.append("asetrate=44100*0.85,aresample=44100")
         elif mode == "speedup": filters.append("asetrate=44100*1.15,aresample=44100")
         elif mode == "super_slowed": filters.append("asetrate=44100*0.70,aresample=44100")
         elif mode == "super_speedup": filters.append("asetrate=44100*1.35,aresample=44100")
     
-    # 6. Громкость
     filters.append(f"volume={volume/100.0}")
     filters.append(VOLUME_COMPRESSOR)
     filters.append("alimiter=limit=1.0")
@@ -278,7 +270,6 @@ def register_handlers(bot):
         chat_id = call.message.chat.id
         mode = call.data.split('_', 1)[1]
         user_data[chat_id]["mode"] = mode
-        # Переходим к выбору шрифта (теперь шрифт везде)
         bot.edit_message_text("🔤 **Выбери шрифт для названия:**", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_font_page(0))
         user_data[chat_id]["state"] = "waiting_font"
 
@@ -289,8 +280,6 @@ def register_handlers(bot):
         if data[1] == "set":
             idx = int(data[2])
             user_data[chat_id]["font_idx"] = idx
-            # Запускаем рендер
-            user_data[chat_id]["state"] = "waiting_speed" # Уже выбрали
             run_render(chat_id)
         elif data[1] == "page":
             page = int(data[2])
@@ -350,8 +339,10 @@ def register_handlers(bot):
         elif action == "font":
             bot.edit_message_text("🔤 Выбери шрифт:", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_font_page(0))
         elif action == "cover":
+            user_data[chat_id]["state"] = "waiting_cover"
             bot.edit_message_text("🖼 Отправь фото как обложку (или пропусти):", chat_id=chat_id, message_id=call.message.message_id, reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("Пропустить", callback_data="asm_skip_cover")))
         elif action == "title":
+            user_data[chat_id]["state"] = "waiting_custom_title"
             bot.edit_message_text("✏️ Напиши свое название трека (или пропусти):", chat_id=chat_id, message_id=call.message.message_id, reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("Пропустить", callback_data="asm_skip_title")))
         elif action == "run":
             run_render(chat_id)
@@ -359,11 +350,13 @@ def register_handlers(bot):
     @bot.callback_query_handler(func=lambda call: call.data == "asm_skip_cover")
     def skip_cover(call):
         chat_id = call.message.chat.id
+        user_data[chat_id]["state"] = "assembly"
         bot.edit_message_text("🛠 Сборка:", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_assembly_menu())
 
     @bot.callback_query_handler(func=lambda call: call.data == "asm_skip_title")
     def skip_title(call):
         chat_id = call.message.chat.id
+        user_data[chat_id]["state"] = "assembly"
         bot.edit_message_text("🛠 Сборка:", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_assembly_menu())
 
     @bot.message_handler(content_types=['text', 'photo'])
@@ -426,4 +419,69 @@ def register_handlers(bot):
                 if "cover_path" in data and os.path.exists(data["cover_path"]):
                     thumb = open(data["cover_path"], 'rb')
                 
-               
+                # Отправляем
+                markup = types.InlineKeyboardMarkup(row_width=2)
+                markup.add(
+                    types.InlineKeyboardButton("⭐ В избранное", callback_data="fav_click"),
+                    types.InlineKeyboardButton("🔄 Ещё раз", callback_data="make_again")
+                )
+                markup.add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main"))
+                
+                sent_msg = bot.send_audio(
+                    chat_id, audio, 
+                    caption=f"🎵 **{final_title}**\n\n🔥 **Стиль:** {bass_type.upper()}\n⚡ **Скорость:** {mode}",
+                    title=final_title,
+                    performer="",
+                    thumb=thumb,
+                    reply_markup=markup,
+                    parse_mode='Markdown'
+                )
+                
+                if thumb:
+                    thumb.close()
+                    
+        except subprocess.CalledProcessError as e:
+            bot.send_message(chat_id, f"❌ Ошибка при обработке.")
+            print(e.stderr.decode())
+        finally:
+            stop_event.set()
+            if os.path.exists(output_path): os.remove(output_path)
+            try:
+                bot.delete_message(chat_id, msg.message_id)
+            except:
+                pass
+
+    @bot.callback_query_handler(func=lambda call: call.data == "make_again")
+    def make_again(call):
+        chat_id = call.message.chat.id
+        
+        if chat_id in user_data and "path" in user_data[chat_id]:
+            user_data[chat_id]["state"] = "waiting_bass_type"
+            user_data[chat_id]["keep_data"] = True
+            
+            bot.edit_message_text(
+                "🔄 **Повторная обработка**\n\nВыбери новый режим для этого же трека:", 
+                chat_id=chat_id, 
+                message_id=call.message.message_id, 
+                parse_mode='Markdown',
+                reply_markup=get_bass_menu(include_8d=True, include_novocal=True)
+            )
+        else:
+            bot.answer_callback_query(call.id, "❌ Трек не найден. Отправь новый.")
+            bot.edit_message_text(
+                "🏠 **Главное меню**", 
+                chat_id=chat_id, 
+                message_id=call.message.message_id, 
+                parse_mode='Markdown',
+                reply_markup=get_main_menu()
+            )
+
+    @bot.callback_query_handler(func=lambda call: call.data == "fav_click")
+    def add_fav(call):
+        if call.message.audio:
+            file_id = call.message.audio.file_id
+            caption = call.message.caption if call.message.caption else "Избранный трек"
+            database.add_to_favorites(call.message.chat.id, file_id, caption)
+            bot.answer_callback_query(call.id, "⭐ Трек добавлен в избранное!")
+        else:
+            bot.answer_callback_query(call.id, "❌ Ошибка: не удалось найти трек.")
