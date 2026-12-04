@@ -22,32 +22,33 @@ EQ_FILTER_CRUSH = ("equalizer=f=60:t=q:w=1.0:g=4, equalizer=f=200:t=q:w=1.0:g=-5
 EQ_FILTER_WARM = ("equalizer=f=60:t=q:w=1.0:g=15, equalizer=f=150:t=q:w=1.0:g=12, equalizer=f=300:t=q:w=1.0:g=8, equalizer=f=1000:t=q:w=1.0:g=5, equalizer=f=3000:t=q:w=1.0:g=-5, equalizer=f=8000:t=q:w=1.0:g=-10, lowpass=f=12000:p=2, alimiter=limit=1.0")
 VOLUME_COMPRESSOR = "acompressor=threshold=0.9:ratio=5:attack=0.01:release=0.1:makeup=1.5"
 
-# --- ШРИФТЫ (5 страниц по 5 вариантов) ---
+# --- ШРИФТЫ (Исправлены, везде 26 символов) ---
 FONTS = [
-    # Стр 1: Базовые
-    [("Обычный", None), ("Курсив", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝓪𝓫𝓬𝓭𝓮𝓯𝓰𝓱𝓲𝓳𝓴𝓵𝓶𝓷𝓸𝓹𝓺𝓻𝓼𝓽𝓾𝓿𝔀𝔁𝔂𝔃")), 
+    # Стр 1
+    [("Обычный", None), 
+     ("Курсив", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝓪𝓫𝓬𝓭𝓮𝓯𝓰𝓱𝓲𝓳𝓴𝓵𝓶𝓷𝓸𝓹𝓺𝓻𝓼𝓽𝓾𝓿𝔀𝔁𝔂𝔃")), 
      ("Готический", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝔞𝔟𝔠𝔡𝔢𝔣𝔤𝔥𝔦𝔧𝔨𝔩𝔪𝔫𝔬𝔭𝔮𝔯𝔰𝔱𝔲𝔳𝔴𝔵𝔶𝔷")),
      ("Моно", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝚊𝚋𝚌𝚍𝚎𝚏𝚐𝚑𝚒𝚓𝚔𝚕𝚖𝚗𝚘𝚙𝚚𝚛𝚜𝚝𝚞𝚟𝚠𝚡𝚢𝚣")),
      ("Круглый", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ⓐⓑⓒⓓⓔⓕⓖⓗⓘⓙⓚⓛⓜⓝⓞⓟⓠⓡⓢⓣⓤⓥⓦⓧⓨⓩ"))],
-    # Стр 2: Жирные
+    # Стр 2
     [("Жирный", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝐚𝐛𝐜𝐝𝐞𝐟𝐠𝐡𝐢𝐣𝐤𝐥𝐦𝐧𝐨𝐩𝐪𝐫𝐬𝐭𝐮𝐯𝐰𝐱𝐲𝐳")), 
      ("Жирный курсив", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝙖𝙗𝙘𝙙𝙚𝙛𝙜𝙝𝙞𝙟𝙠𝙡𝙢𝙣𝙤𝙥𝙦𝙧𝙨𝙩𝙪𝙫𝙬𝙭𝙮𝙯")),
      ("Санс", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝖺𝖻𝖼𝖽𝖾𝖿𝗀𝗁𝗂𝗃𝗄𝗅𝗆𝗇𝗈𝗉𝗊𝗋𝗌𝗍𝗎𝗏𝗐𝗑𝗒𝗓")),
      ("Санс жирный", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝗮𝗯𝗰𝗱𝗲𝗳𝗴𝗵𝗶𝗷𝗸𝗹𝗺𝗻𝗼𝗽𝗾𝗿𝘀𝘁𝘂𝘃𝘄𝘅𝘆𝘇")),
      ("Двойной", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝕒𝕓𝕔𝕕𝕖𝕗𝕘𝕙𝕚𝕛𝕜𝕝𝕞𝕟𝕠𝕡𝕢𝕣𝕤𝕥𝕦𝕧𝕨𝕩𝕪𝕫"))],
-    # Стр 3: Символы
+    # Стр 3
     [("Квадраты", str.maketrans("abcdefghijklmnopqrstuvwxyz", "🄰🄱🄲🄳🄴🄵🄶🄷🄸🄹🄺🄻🄼🄽🄾🄿🅀🅁🅂🅃🅄🅅🅆🅇🅈🅉")),
      ("Цветы", str.maketrans("abcdefghijklmnopqrstuvwxyz", "✿❀❁✾✽✼✻✺✹✸✷✶✵✴✳✲✱✰✯✮✭✬✫✪✩✧")),
-     ("Сердца", str.maketrans("abcdefghijklmnopqrstuvwxyz", "♥♡❤❥❣ღ✿❀")),
-     ("Звезды", str.maketrans("abcdefghijklmnopqrstuvwxyz", "★☆✦✧✩✪✫✬✭✮✯✰")),
-     ("Космос", str.maketrans("abcdefghijklmnopqrstuvwxyz", "🚀🌌🌑🌒🌓🌔🌕🌖🌗🌘🌙🌚🌛🌜🌝🌞⭐🌟💫✨☄️"))],
-    # Стр 4: Стильные (пиксели, мелкие)
+     ("Сердца", str.maketrans("abcdefghijklmnopqrstuvwxyz", "♥♡❤❥❣ღ✿❀♥♡❤❥❣ღ✿❀♥♡❤❥❣ღ✿❀♥♡")),
+     ("Звезды", str.maketrans("abcdefghijklmnopqrstuvwxyz", "★☆✦✧✩✪✫✬✭✮✯✰★☆✦✧✩✪✫✬✭✮✯✰★☆✦")),
+     ("Космос", str.maketrans("abcdefghijklmnopqrstuvwxyz", "🚀🌌🌑🌒🌓🌔🌕🌖🌗🌘🌙🌚🌛🌜🌝🌞⭐🌟💫✨☄️🚀🌌🌑🌒"))],
+    # Стр 4
     [("Пиксели", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖᑫʳˢᵗᵘᵛʷˣʸᶻ")),
      ("Маленькие", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ₐ♭꜀ᵈₑ♩ᵍʰⁱʲᵏˡᵐⁿᵒᵖᵩʳˢᵗᵘᵛʷˣʸᶻ")),
      ("Худые", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺ")),
      ("Широкие", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ")),
      ("Тонкие", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ"))],
-    # Стр 5: Разные (арабские, греческие)
+    # Стр 5
     [("Греческий", str.maketrans("abcdefghijklmnopqrstuvwxyz", "αβγδεζηθικλμνξοπρστυφχψω")),
      ("Арабский", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ابتثجحخدذرزسشصضطظعغفقكلمنهوي")),
      ("Иероглифы", str.maketrans("abcdefghijklmnopqrstuvwxyz", "あいうえおかきくけこさしすせそたちつてとなにぬねの")),
@@ -255,7 +256,6 @@ def register_handlers(bot):
         
         bot.edit_message_text("✅ Файл получен! Выбери режим:", chat_id=chat_id, message_id=msg.message_id, reply_markup=get_bass_menu(include_8d=True, include_novocal=True))
 
-    # --- ОСНОВНЫЕ РЕЖИМЫ ---
     @bot.callback_query_handler(func=lambda call: call.data.startswith('bass_'))
     def handle_bass_choice(call):
         chat_id = call.message.chat.id
@@ -285,7 +285,6 @@ def register_handlers(bot):
             page = int(data[2])
             bot.edit_message_reply_markup(chat_id, call.message.message_id, reply_markup=get_font_page(page))
 
-    # --- 8D и Удаление Вокала ---
     @bot.callback_query_handler(func=lambda call: call.data == "effect_8d")
     def handle_8d(call):
         chat_id = call.message.chat.id
@@ -300,7 +299,6 @@ def register_handlers(bot):
         bot.answer_callback_query(call.id, "🎤 Вокал убран!")
         bot.edit_message_text("🎤 **Вокал убран.** Выбери режим баса:", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_bass_menu(include_8d=True, include_novocal=True))
 
-    # --- СБОРКА ---
     @bot.callback_query_handler(func=lambda call: call.data == "menu_assembly")
     def assembly_menu(call):
         chat_id = call.message.chat.id
@@ -377,7 +375,6 @@ def register_handlers(bot):
             user_data[chat_id]["state"] = "assembly"
             bot.reply_to(message, "✅ Обложка сохранена!", reply_markup=get_assembly_menu())
 
-    # --- РЕНДЕР ---
     def run_render(chat_id):
         data = user_data.get(chat_id)
         if not data or "path" not in data:
@@ -392,7 +389,6 @@ def register_handlers(bot):
             input_path = data["path"]
             output_path = os.path.join(TEMP_DIR, f"out_{uuid.uuid4()}.mp3")
             
-            # Собираем параметры
             mode = data.get("mode", "normal")
             bass_type = data.get("bass_type", "old")
             volume = data.get("volume", 100)
@@ -411,15 +407,12 @@ def register_handlers(bot):
                 if "custom_title" in data and data["custom_title"]:
                     track_name = data["custom_title"]
                 
-                # Применяем шрифт
                 final_title = stylize_text(track_name, font_idx)
                 
-                # Обложка
                 thumb = None
                 if "cover_path" in data and os.path.exists(data["cover_path"]):
                     thumb = open(data["cover_path"], 'rb')
                 
-                # Отправляем
                 markup = types.InlineKeyboardMarkup(row_width=2)
                 markup.add(
                     types.InlineKeyboardButton("⭐ В избранное", callback_data="fav_click"),
