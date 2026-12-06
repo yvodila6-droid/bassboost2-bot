@@ -428,4 +428,53 @@ def register_handlers(bot):
                 
                 markup = types.InlineKeyboardMarkup(row_width=2)
                 markup.add(
-                    types.InlineKeyboardButton("⭐ В из
+                    types.InlineKeyboardButton("⭐ В избранное", callback_data="fav_click"),
+                    types.InlineKeyboardButton("🔄 Ещё раз", callback_data="make_again")
+                )
+                markup.add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main"))
+                
+                sent_msg = bot.send_audio(
+                    chat_id, audio, 
+                    caption=f"🎵 **{final_title}**\n\n🔥 **Стиль:** {bass_type.upper()}\n⚡ **Скорость:** {mode}",
+                    title=final_title,
+                    performer="",
+                    thumb=thumb,
+                    reply_markup=markup,
+                    parse_mode='Markdown'
+                )
+                
+                if thumb:
+                    thumb.close()
+                    
+        except subprocess.CalledProcessError as e:
+            bot.send_message(chat_id, f"❌ Ошибка при обработке.")
+            print(e.stderr.decode())
+        finally:
+            stop_event.set()
+            if os.path.exists(output_path): os.remove(output_path)
+            try:
+                bot.delete_message(chat_id, msg.message_id)
+            except:
+                pass
+
+    @bot.callback_query_handler(func=lambda call: call.data == "make_again")
+    def make_again(call):
+        chat_id = call.message.chat.id
+        
+        if chat_id in user_data and "path" in user_data[chat_id]:
+            user_data[chat_id]["state"] = "waiting_bass_type"
+            user_data[chat_id]["keep_data"] = True
+            bot.edit_message_text("🔄 **Повторная обработка**\nВыбери новый режим:", chat_id=chat_id, message_id=call.message.message_id, parse_mode='Markdown', reply_markup=get_bass_menu(include_8d=True, include_novocal=True))
+        else:
+            bot.answer_callback_query(call.id, "❌ Трек не найден. Отправь новый.")
+            bot.edit_message_text("🏠 **Главное меню**", chat_id=chat_id, message_id=call.message.message_id, parse_mode='Markdown', reply_markup=get_main_menu())
+
+    @bot.callback_query_handler(func=lambda call: call.data == "fav_click")
+    def add_fav(call):
+        if call.message.audio:
+            file_id = call.message.audio.file_id
+            caption = call.message.caption if call.message.caption else "Избранный трек"
+            database.add_to_favorites(call.message.chat.id, file_id, caption)
+            bot.answer_callback_query(call.id, "⭐ Трек добавлен в избранное!")
+        else:
+            bot.answer_callback_query(call.id, "❌ Ошибка: не удалось найти трек.")
