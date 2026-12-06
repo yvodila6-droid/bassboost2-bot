@@ -21,7 +21,7 @@ EQ_FILTER_CRUSH = ("equalizer=f=60:t=q:w=1.0:g=4, equalizer=f=200:t=q:w=1.0:g=-5
 EQ_FILTER_WARM = ("equalizer=f=60:t=q:w=1.0:g=15, equalizer=f=150:t=q:w=1.0:g=12, equalizer=f=300:t=q:w=1.0:g=8, equalizer=f=1000:t=q:w=1.0:g=5, equalizer=f=3000:t=q:w=1.0:g=-5, equalizer=f=8000:t=q:w=1.0:g=-10, lowpass=f=12000:p=2, alimiter=limit=1.0")
 VOLUME_COMPRESSOR = "acompressor=threshold=0.9:ratio=5:attack=0.01:release=0.1:makeup=1.5"
 
-# --- ШРИФТЫ (Безопасные) ---
+# --- ШРИФТЫ ---
 FONTS = [
     [("Обычный", None), ("Курсив", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝓪𝓫𝓬𝓭𝓮𝓯𝓰𝓱𝓲𝓳𝓴𝓵𝓶𝓷𝓸𝓹𝓺𝓻𝓼𝓽𝓾𝓿𝔀𝔁𝔂𝔃")), 
      ("Готический", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝔞𝔟𝔠𝔡𝔢𝔣𝔤𝔥𝔦𝔧𝔨𝔩𝔪𝔫𝔬𝔭𝔮𝔯𝔰𝔱𝔲𝔳𝔴𝔵𝔶𝔷")),
@@ -246,20 +246,17 @@ def register_handlers(bot):
     @bot.callback_query_handler(func=lambda call: call.data.startswith('bass_'))
     def handle_bass_choice(call):
         chat_id = call.message.chat.id
-        bass_type = call.data.split('_')[1]
+        # ИСПРАВЛЕНО: берем всё, что после первого "_"
+        bass_type = call.data.split('_', 1)[1] 
         user_data[chat_id]["bass_type"] = bass_type
         
-        # Исправлено: для speed_only сразу выбор скорости
         if bass_type == "speed_only":
             user_data[chat_id]["volume"] = 100
             user_data[chat_id]["state"] = "waiting_speed"
             bot.edit_message_text("⏱ **Только скорость**\nВыбери темп (громкость не изменится):", chat_id=chat_id, message_id=call.message.message_id, parse_mode='Markdown', reply_markup=get_speed_menu())
-        
-        # Для volume и остальных - спрашиваем громкость
         elif bass_type == "volume":
             user_data[chat_id]["state"] = "waiting_volume"
             bot.edit_message_text("🎚 **Уровень громкости**\nНапиши число от 0 до 1000:", chat_id=chat_id, message_id=call.message.message_id, parse_mode='Markdown', reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main")))
-        
         else:
             user_data[chat_id]["state"] = "waiting_volume"
             bot.edit_message_text(f"🎛 **Выбран: {bass_type.upper()}**\nНапиши уровень громкости (0-1000):", chat_id=chat_id, message_id=call.message.message_id, parse_mode='Markdown', reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main")))
@@ -291,7 +288,6 @@ def register_handlers(bot):
         if data[1] == "set":
             idx = int(data[2])
             user_data[chat_id]["font_idx"] = idx
-            # После шрифта спрашиваем обложку и название (в обычных режимах)
             user_data[chat_id]["state"] = "waiting_cover_opt"
             bot.edit_message_text("🖼 **Обложка (опционально)**\nОтправь фото или пропусти:", chat_id=chat_id, message_id=call.message.message_id, reply_markup=types.InlineKeyboardMarkup().add(types.InlineKeyboardButton("Пропустить", callback_data="skip_cover_opt")))
         elif data[1] == "page":
