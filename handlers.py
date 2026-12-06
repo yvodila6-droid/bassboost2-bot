@@ -21,7 +21,7 @@ EQ_FILTER_CRUSH = ("equalizer=f=60:t=q:w=1.0:g=4, equalizer=f=200:t=q:w=1.0:g=-5
 EQ_FILTER_WARM = ("equalizer=f=60:t=q:w=1.0:g=15, equalizer=f=150:t=q:w=1.0:g=12, equalizer=f=300:t=q:w=1.0:g=8, equalizer=f=1000:t=q:w=1.0:g=5, equalizer=f=3000:t=q:w=1.0:g=-5, equalizer=f=8000:t=q:w=1.0:g=-10, lowpass=f=12000:p=2, alimiter=limit=1.0")
 VOLUME_COMPRESSOR = "acompressor=threshold=0.9:ratio=5:attack=0.01:release=0.1:makeup=1.5"
 
-# --- ШРИФТЫ (26 символов в каждом!) ---
+# --- ШРИФТЫ (Безопасные, 26 символов) ---
 FONTS = [
     [("Обычный", None), 
      ("Курсив", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝓪𝓫𝓬𝓭𝓮𝓯𝓰𝓱𝓲𝓳𝓴𝓵𝓶𝓷𝓸𝓹𝓺𝓻𝓼𝓽𝓾𝓿𝔀𝔁𝔂𝔃")), 
@@ -36,18 +36,13 @@ FONTS = [
     [("Квадраты", str.maketrans("abcdefghijklmnopqrstuvwxyz", "🄰🄱🄲🄳🄴🄵🄶🄷🄸🄹🄺🄻🄼🄽🄾🄿🅀🅁🅂🅃🅄🅅🅆🅇🅈🅉")),
      ("Цветы", str.maketrans("abcdefghijklmnopqrstuvwxyz", "✿❀❁✾✽✼✻✺✹✸✷✶✵✴✳✲✱✰✯✮✭✬✫✪✩✧")),
      ("Сердца", str.maketrans("abcdefghijklmnopqrstuvwxyz", "♥♡❤❥❣ღ✿❀♥♡❤❥❣ღ✿❀♥♡❤❥❣ღ✿❀♥♡")),
-     ("Звезды", str.maketrans("abcdefghijklmnopqrstuvwxyz", "★☆✦✧✩✪✫✬✭✮✯✰★☆✦✧✩✪✫✬✭✮✯✰★☆")), # Исправлено (26 символов)
+     ("Звезды", str.maketrans("abcdefghijklmnopqrstuvwxyz", "★☆✦✧✩✪✫✬✭✮✯✰★☆✦✧✩✪✫✬✭✮✯✰★☆")),
      ("Космос", str.maketrans("abcdefghijklmnopqrstuvwxyz", "🚀🌌🌑🌒🌓🌔🌕🌖🌗🌘🌙🌚🌛🌜🌝🌞⭐🌟💫✨☄️🚀🌌🌑🌒"))],
     [("Пиксели", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ᵃᵇᶜᵈᵉᶠᵍʰⁱʲᵏˡᵐⁿᵒᵖᑫʳˢᵗᵘᵛʷˣʸᶻ")),
      ("Маленькие", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ₐ♭꜀ᵈₑ♩ᵍʰⁱʲᵏˡᵐⁿᵒᵖᵩʳˢᵗᵘᵛʷˣʸᶻ")),
      ("Худые", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺ")),
      ("Широкие", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ")),
-     ("Тонкие", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ"))],
-    [("Греческий", str.maketrans("abcdefghijklmnopqrstuvwxyz", "αβγδεζηθικλμνξοπρστυφχψω")),
-     ("Арабский", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ابتثجحخدذرزسشصضطظعغفقكلمنهوي")),
-     ("Иероглифы", str.maketrans("abcdefghijklmnopqrstuvwxyz", "あいうえおかきくけこさしすせそたちつてとなにぬねの")),
-     ("Руны", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ")),
-     ("Клинопись", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𒀀𒀁𒀂𒀃𒀄𒀅𒀆𒀇𒀈𒀉𒀊𒀋𒀌𒀍𒀎𒀏𒀐𒀑𒀒𒀓𒀔𒀕𒀖𒀗𒀘𒀙"))]
+     ("Тонкие", str.maketrans("abcdefghijklmnopqrstuvwxyz", "ᴀʙᴄᴅᴇғɢʜɪᴊᴋʟᴍɴᴏᴘǫʀsᴛᴜᴠᴡxʏᴢ"))]
 ]
 
 def stylize_text(text, font_index):
