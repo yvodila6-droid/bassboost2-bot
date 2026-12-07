@@ -61,8 +61,10 @@ def stylize_text(text, font_index):
 def get_processing_filter(mode, bass_type, volume, timbre="normal", effect_8d=False, no_vocal=False):
     filters = []
     
+    # ИСПРАВЛЕННЫЙ 8D (через aecho и stereo pan)
     if effect_8d:
-        filters.append("apulsator=hz=0.1:pulsator=0.8:width=1")
+        filters.append("aecho=0.8:0.9:500|1000:0.4|0.3") # Эхо для объема
+        filters.append("apulsator=hz=0.05:pulsator=0.5:width=0.5") # Легкая пульсация панорамы
     
     if no_vocal:
         filters.append("pan=stereo|c0=c0-c1|c1=c1-c0")
