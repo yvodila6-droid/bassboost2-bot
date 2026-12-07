@@ -22,7 +22,7 @@ EQ_FILTER_WARM = ("equalizer=f=60:t=q:w=1.0:g=15, equalizer=f=150:t=q:w=1.0:g=12
 EQ_FILTER_VOID = ("equalizer=f=40:t=q:w=1.0:g=18, equalizer=f=100:t=q:w=1.0:g=12, equalizer=f=300:t=q:w=1.5:g=-8, equalizer=f=2000:t=q:w=1.0:g=-5, equalizer=f=6000:t=q:w=1.0:g=6, alimiter=limit=1.0")
 VOLUME_COMPRESSOR = "acompressor=threshold=0.9:ratio=5:attack=0.01:release=0.1:makeup=1.5"
 
-# --- ШРИФТЫ ---
+# --- ШРИФТЫ (С предпросмотром) ---
 FONTS = [
     [("Обычный", None), ("Курсив", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝓪𝓫𝓬𝓭𝓮𝓯𝓰𝓱𝓲𝓳𝓴𝓵𝓶𝓷𝓸𝓹𝓺𝓻𝓼𝓽𝓾𝓿𝔀𝔁𝔂𝔃")), 
      ("Готический", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝔞𝔟𝔠𝔡𝔢𝔣𝔤𝔥𝔦𝔧𝔨𝔩𝔪𝔫𝔬𝔭𝔮𝔯𝔰𝔱𝔲𝔳𝔴𝔵𝔶𝔷")),
@@ -62,11 +62,13 @@ def stylize_text(text, font_index):
 def get_processing_filter(mode, bass_type, volume, timbre="normal"):
     filters = []
     
+    # ПИТЧ
     if timbre == "pisklyavy":
         filters.append("asetrate=44100*1.2,aresample=44100")
     elif timbre == "grubyy":
         filters.append("asetrate=44100*0.8,aresample=44100")
 
+    # БАС
     if bass_type == "anabolic":
         filters.append(EQ_FILTER_ANABOLIC)
     elif bass_type == "crush":
@@ -78,7 +80,8 @@ def get_processing_filter(mode, bass_type, volume, timbre="normal"):
     elif bass_type == "old":
         filters.append(EQ_FILTER_OLD)
     
-    if bass_type != "volume" and timbre == "normal" and mode != "extented":
+    # СКОРОСТЬ
+    if bass_type != "volume" and timbre == "normal":
         if mode == "slowed": filters.append("asetrate=44100*0.85,aresample=44100")
         elif mode == "speedup": filters.append("asetrate=44100*1.15,aresample=44100")
         elif mode == "super_slowed": filters.append("asetrate=44100*0.70,aresample=44100")
@@ -140,7 +143,19 @@ def get_speed_menu():
         types.InlineKeyboardButton("🐇 Speed Up", callback_data="speed_speedup"),
         types.InlineKeyboardButton("🐌 Super Slowed", callback_data="speed_super_slowed"),
         types.InlineKeyboardButton("🚀 Super Speed Up", callback_data="speed_super_speedup"),
-        types.InlineKeyboardButton("⚡ Extented", callback_data="speed_extented"),
+        types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main")
+    )
+    return markup
+
+def get_assembly_menu():
+    markup = types.InlineKeyboardMarkup(row_width=2)
+    markup.add(
+        types.InlineKeyboardButton("⏱ Скорость", callback_data="asm_speed"),
+        types.InlineKeyboardButton("🎚 Тембр (Питч)", callback_data="asm_timbre"),
+        types.InlineKeyboardButton("🔤 Шрифт", callback_data="asm_font"),
+        types.InlineKeyboardButton("🖼 Обложка", callback_data="asm_cover"),
+        types.InlineKeyboardButton("✏️ Название", callback_data="asm_title"),
+        types.InlineKeyboardButton("🚀 Запустить сборку", callback_data="asm_run"),
         types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main")
     )
     return markup
@@ -261,20 +276,7 @@ def register_handlers(bot):
         chat_id = call.message.chat.id
         mode = call.data.split('_', 1)[1]
         user_data[chat_id]["mode"] = mode
-        
-        if mode == "extented":
-            user_data[chat_id]["state"] = "waiting_start_sec"
-            bot.edit_message_text("⚡ **Extented**\nНапиши, с какой секунды начать плавное ускорение (например, 30):", chat_id=chat_id, message_id=call.message.message_id, parse_mode='Markdown')
-        else:
-            bot.edit_message_text("🔤 **Выбери шрифт для названия:**", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_font_page(0))
-            user_data[chat_id]["state"] = "waiting_font"
-
-    @bot.message_handler(func=lambda message: message.text and message.text.strip().isdigit() and user_data.get(message.chat.id, {}).get("state") == "waiting_start_sec")
-    def handle_start_sec(message):
-        chat_id = message.chat.id
-        start_sec = int(message.text.strip())
-        user_data[chat_id]["start_sec"] = start_sec
-        bot.reply_to(message, f"✅ Начнем с {start_sec} сек. Выбери шрифт:", reply_markup=get_font_page(0))
+        bot.edit_message_text("🔤 **Выбери шрифт для названия:**", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_font_page(0))
         user_data[chat_id]["state"] = "waiting_font"
 
     @bot.callback_query_handler(func=lambda call: call.data.startswith('font_'))
@@ -322,10 +324,10 @@ def register_handlers(bot):
         elif action == "timbre":
             markup = types.InlineKeyboardMarkup(row_width=1)
             markup.add(types.InlineKeyboardButton("Обычный", callback_data="asm_timbre_normal"))
-            markup.add(types.InlineKeyboardButton("Писклявый", callback_data="asm_timbre_pisklyavy"))
-            markup.add(types.InlineKeyboardButton("Грубый", callback_data="asm_timbre_grubyy"))
+            markup.add(types.InlineKeyboardButton("Писклявый (Pitch Up)", callback_data="asm_timbre_pisklyavy"))
+            markup.add(types.InlineKeyboardButton("Грубый (Pitch Down)", callback_data="asm_timbre_grubyy"))
             markup.add(types.InlineKeyboardButton("🔙 Назад", callback_data="menu_assembly"))
-            bot.edit_message_text("🎚 Выбери тембр:", chat_id=chat_id, message_id=call.message.message_id, reply_markup=markup)
+            bot.edit_message_text("🎚 Выбери тембр (Pitch):", chat_id=chat_id, message_id=call.message.message_id, reply_markup=markup)
         elif action.startswith("timbre_"):
             timbre = action.split('_')[1]
             user_data[chat_id]["asm"]["timbre"] = timbre
@@ -404,42 +406,10 @@ def register_handlers(bot):
             volume = data.get("volume", 100)
             timbre = data.get("asm", {}).get("timbre", "normal") if data.get("state") == "assembly" else "normal"
             font_idx = data.get("font_idx", 0) if "font_idx" in data else data.get("asm", {}).get("font_idx", 0)
-            start_sec = data.get("start_sec", 0)
             
-            if mode == "extented":
-                # ПЛАВНОЕ УСКОРЕНИЕ (постепенно)
-                # Мы разрезаем трек на куски и ускоряем каждый кусок все сильнее
-                # Это сложный filter_complex
-                filters = []
-                # Обрезаем начало (если задано)
-                filters.append(f"[0:a]atrim=start={start_sec},asetpts=PTS-STARTPTS[base]")
-                # Для простоты пока сделаем просто ускорение (в будущем можно плавное)
-                # Но чтобы было "плавно", применим atempo несколько раз с нарастанием
-                # Здесь используем простой вариант: atempo 1.2, 1.5, 2.0 и т.д.
-                # Это не идеально, но лучше чем ничего.
-                filters = []
-                filters.append(f"[0:a]atrim=start={start_sec},asetpts=PTS-STARTPTS[base]")
-                # Наложим ускорение с помощью atempo (5 шагов)
-                # FFmpeg не поддерживает динамическое изменение atempo, поэтому просто применим 5 раз atempo=1.2
-                # (это дает ускорение ~2.5x, не 5x, но это лучше, чем моментальное 5x)
-                filters = []
-                filters.append("[0:a]atrim=start=0,asetpts=PTS-STARTPTS[base]") # Пока без обрезки
-                # Применяем atempo 1.2 пять раз (каждый раз ускоряя)
-                filters.append("[base]atempo=1.2[a1]")
-                filters.append("[a1]atempo=1.2[a2]")
-                filters.append("[a2]atempo=1.2[a3]")
-                filters.append("[a3]atempo=1.2[a4]")
-                filters.append("[a4]atempo=1.2[a5]")
-                # Теперь добавляем бас и громкость
-                if bass_type == "anabolic": filters.append("[a5]volume=" + str(volume/100) + "," + EQ_FILTER_ANABOLIC + "[out]")
-                else: filters.append("[a5]volume=" + str(volume/100) + "," + EQ_FILTER_OLD + "[out]")
-                
-                filter_complex = ";".join(filters)
-                command = [FFMPEG_PATH, '-y', '-i', input_path, '-filter_complex', filter_complex, '-map', '[out]', '-vn', '-b:a', '320k', output_path]
-            else:
-                final_filter = get_processing_filter(mode, bass_type, volume, timbre)
-                command = [FFMPEG_PATH, '-y', '-i', input_path, '-af', final_filter, '-vn', '-b:a', '320k', output_path]
-                
+            final_filter = get_processing_filter(mode, bass_type, volume, timbre)
+            
+            command = [FFMPEG_PATH, '-y', '-i', input_path, '-af', final_filter, '-vn', '-b:a', '320k', output_path]
             subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             
             with open(output_path, 'rb') as audio:
