@@ -19,9 +19,20 @@ EQ_FILTER_OLD = ("equalizer=f=50:t=q:w=1.5:g=20, equalizer=f=120:t=q:w=1.2:g=14,
 EQ_FILTER_ANABOLIC = ("equalizer=f=50:t=q:w=1.5:g=10, equalizer=f=120:t=q:w=1.2:g=6, equalizer=f=1000:t=q:w=1.0:g=8, equalizer=f=5000:t=q:w=1.0:g=8, asoftclip=type=hard:threshold=0.3, alimiter=limit=1.0")
 EQ_FILTER_CRUSH = ("equalizer=f=60:t=q:w=1.0:g=4, equalizer=f=200:t=q:w=1.0:g=-5, lowpass=f=2500:p=2, equalizer=f=2500:t=q:w=5:g=4, acrusher=level_in=1:level_out=1:bits=8:mode=log:aa=1, alimiter=limit=1.0")
 EQ_FILTER_WARM = ("equalizer=f=60:t=q:w=1.0:g=15, equalizer=f=150:t=q:w=1.0:g=12, equalizer=f=300:t=q:w=1.0:g=8, equalizer=f=1000:t=q:w=1.0:g=5, equalizer=f=3000:t=q:w=1.0:g=-5, equalizer=f=8000:t=q:w=1.0:g=-10, lowpass=f=12000:p=2, alimiter=limit=1.0")
+
+# НОВЫЙ РЕЖИМ: Deep Void (По твоему скрину)
+EQ_FILTER_VOID = (
+    "equalizer=f=40:t=q:w=1.0:g=18, "      # Огромный саб
+    "equalizer=f=100:t=q:w=1.0:g=12, "     # Панч
+    "equalizer=f=300:t=q:w=1.5:g=-8, "     # Провал в середине (Low Mid)
+    "equalizer=f=2000:t=q:w=1.0:g=-5, "    # Убираем грязь
+    "equalizer=f=6000:t=q:w=1.0:g=6, "     # Легкий верх
+    "alimiter=limit=1.0"
+)
+
 VOLUME_COMPRESSOR = "acompressor=threshold=0.9:ratio=5:attack=0.01:release=0.1:makeup=1.5"
 
-# --- ШРИФТЫ ---
+# --- ШРИФТЫ (С предпросмотром) ---
 FONTS = [
     [("Обычный", None), ("Курсив", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝓪𝓫𝓬𝓭𝓮𝓯𝓰𝓱𝓲𝓳𝓴𝓵𝓶𝓷𝓸𝓹𝓺𝓻𝓼𝓽𝓾𝓿𝔀𝔁𝔂𝔃")), 
      ("Готический", str.maketrans("abcdefghijklmnopqrstuvwxyz", "𝔞𝔟𝔠𝔡𝔢𝔣𝔤𝔥𝔦𝔧𝔨𝔩𝔪𝔫𝔬𝔭𝔮𝔯𝔰𝔱𝔲𝔳𝔴𝔵𝔶𝔷")),
@@ -57,39 +68,46 @@ def stylize_text(text, font_index):
             count += 1
     return text
 
-# --- ОБРАБОТКА ---
-def get_processing_filter(mode, bass_type, volume, timbre="normal", effect_8d=False, no_vocal=False):
+# --- ОБРАБОТКА (С Extented) ---
+def get_processing_filter(mode, bass_type, volume, timbre="normal", start_sec=0):
     filters = []
     
-    # ИСПРАВЛЕННЫЙ 8D (через aecho и stereo pan)
-    if effect_8d:
-        filters.append("aecho=0.8:0.9:500|1000:0.4|0.3") # Эхо для объема
-        filters.append("apulsator=hz=0.05:pulsator=0.5:width=0.5") # Легкая пульсация панорамы
-    
-    if no_vocal:
-        filters.append("pan=stereo|c0=c0-c1|c1=c1-c0")
-    
+    # ПИТЧ (Писклявый/Грубый)
     if timbre == "pisklyavy":
         filters.append("asetrate=44100*1.2,aresample=44100")
     elif timbre == "grubyy":
         filters.append("asetrate=44100*0.8,aresample=44100")
 
+    # БАЗОВЫЙ БАС
     if bass_type == "anabolic":
         filters.append(EQ_FILTER_ANABOLIC)
     elif bass_type == "crush":
         filters.append(EQ_FILTER_CRUSH)
     elif bass_type == "warm":
         filters.append(EQ_FILTER_WARM)
+    elif bass_type == "void":
+        filters.append(EQ_FILTER_VOID)
     elif bass_type == "old":
         filters.append(EQ_FILTER_OLD)
     
-    if bass_type != "volume":
-        if timbre == "normal":
-            if mode == "slowed": filters.append("asetrate=44100*0.85,aresample=44100")
-            elif mode == "speedup": filters.append("asetrate=44100*1.15,aresample=44100")
-            elif mode == "super_slowed": filters.append("asetrate=44100*0.70,aresample=44100")
-            elif mode == "super_speedup": filters.append("asetrate=44100*1.35,aresample=44100")
+    # СКОРОСТЬ (Обычная)
+    if bass_type != "volume" and timbre == "normal":
+        if mode == "slowed": filters.append("asetrate=44100*0.85,aresample=44100")
+        elif mode == "speedup": filters.append("asetrate=44100*1.15,aresample=44100")
+        elif mode == "super_slowed": filters.append("asetrate=44100*0.70,aresample=44100")
+        elif mode == "super_speedup": filters.append("asetrate=44100*1.35,aresample=44100")
+
+    # EXTENTED (Плавное нарастание)
+    if mode == "extented":
+        # Сначала срез с start_sec, потом плавное ускорение через atempo
+        # Применяем цепочку atempo (каждый ускоряет на 10-15%)
+        # Это создаст эффект "разгона"
+        filters.append(f"atrim={start_sec},asetpts=PTS-STARTPTS") # Обрезаем начало
+        # Цепочка ускорения (5 шагов)
+        for _ in range(5):
+            filters.append("atempo=1.2") # Каждый шаг ускоряет на 20%
     
+    # ГРОМКОСТЬ
     filters.append(f"volume={volume/100.0}")
     filters.append(VOLUME_COMPRESSOR)
     filters.append("alimiter=limit=1.0")
@@ -124,20 +142,17 @@ def get_main_menu():
     )
     return markup
 
-def get_bass_menu(include_8d=False, include_novocal=False):
+def get_bass_menu():
     markup = types.InlineKeyboardMarkup(row_width=2)
     markup.add(
         types.InlineKeyboardButton("🔥 Обычный", callback_data="bass_old"),
         types.InlineKeyboardButton("🧪 Anabolic", callback_data="bass_anabolic"),
         types.InlineKeyboardButton("💥 CRUSH", callback_data="bass_crush"),
         types.InlineKeyboardButton("✨ Warm Cloud", callback_data="bass_warm"),
+        types.InlineKeyboardButton("🌌 Deep Void", callback_data="bass_void"),
         types.InlineKeyboardButton("🔊 Громче", callback_data="bass_volume"),
         types.InlineKeyboardButton("⏱ Скорость", callback_data="bass_speed_only")
     )
-    if include_8d:
-        markup.add(types.InlineKeyboardButton("🎧 8D-звук", callback_data="effect_8d"))
-    if include_novocal:
-        markup.add(types.InlineKeyboardButton("🎤 Убрать вокал", callback_data="effect_novocal"))
     markup.add(types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main"))
     return markup
 
@@ -149,6 +164,7 @@ def get_speed_menu():
         types.InlineKeyboardButton("🐇 Speed Up", callback_data="speed_speedup"),
         types.InlineKeyboardButton("🐌 Super Slowed", callback_data="speed_super_slowed"),
         types.InlineKeyboardButton("🚀 Super Speed Up", callback_data="speed_super_speedup"),
+        types.InlineKeyboardButton("⚡ Extented", callback_data="speed_extented"), # Новая кнопка
         types.InlineKeyboardButton("🔙 Назад", callback_data="back_to_main")
     )
     return markup
@@ -157,8 +173,6 @@ def get_assembly_menu():
     markup = types.InlineKeyboardMarkup(row_width=2)
     markup.add(
         types.InlineKeyboardButton("⏱ Скорость", callback_data="asm_speed"),
-        types.InlineKeyboardButton("🎤 Убрать вокал", callback_data="asm_novocal"),
-        types.InlineKeyboardButton("🎧 8D-звук", callback_data="asm_8d"),
         types.InlineKeyboardButton("🎚 Тембр", callback_data="asm_timbre"),
         types.InlineKeyboardButton("🔤 Шрифт", callback_data="asm_font"),
         types.InlineKeyboardButton("🖼 Обложка", callback_data="asm_cover"),
@@ -177,7 +191,13 @@ def get_font_page(page):
         idx = 0
         for p in range(page): idx += len(FONTS[p])
         idx += FONTS[page].index((name, trans))
-        markup.add(types.InlineKeyboardButton(f"{name}", callback_data=f"font_set_{idx}"))
+        
+        # ПРЕДПРОСМОТР: Название шрифта, написанное этим шрифтом
+        display_name = name
+        if trans:
+            display_name = name.translate(trans)
+            
+        markup.add(types.InlineKeyboardButton(f"{display_name}", callback_data=f"font_set_{idx}"))
     
     nav = []
     if page > 0: nav.append(types.InlineKeyboardButton("⬅️ Назад", callback_data=f"font_page_{page-1}"))
@@ -243,12 +263,11 @@ def register_handlers(bot):
         name = message.audio.title if message.audio and message.audio.title else "Remix"
         user_data[chat_id] = {"path": input_path, "state": "waiting_bass_type", "name": name}
         
-        bot.edit_message_text("✅ Файл получен! Выбери режим:", chat_id=chat_id, message_id=msg.message_id, reply_markup=get_bass_menu(include_8d=True, include_novocal=True))
+        bot.edit_message_text("✅ Файл получен! Выбери режим:", chat_id=chat_id, message_id=msg.message_id, reply_markup=get_bass_menu())
 
     @bot.callback_query_handler(func=lambda call: call.data.startswith('bass_'))
     def handle_bass_choice(call):
         chat_id = call.message.chat.id
-        # ИСПРАВЛЕНО: берем всё, что после первого "_"
         bass_type = call.data.split('_', 1)[1] 
         user_data[chat_id]["bass_type"] = bass_type
         
@@ -280,7 +299,21 @@ def register_handlers(bot):
         chat_id = call.message.chat.id
         mode = call.data.split('_', 1)[1]
         user_data[chat_id]["mode"] = mode
-        bot.edit_message_text("🔤 **Выбери шрифт для названия:**", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_font_page(0))
+        
+        if mode == "extented":
+            # Для Extented нужно спросить секунду старта
+            user_data[chat_id]["state"] = "waiting_start_sec"
+            bot.edit_message_text("⚡ **Extented**\nНапиши, с какой секунды начать плавное ускорение (например, 30):", chat_id=chat_id, message_id=call.message.message_id, parse_mode='Markdown')
+        else:
+            bot.edit_message_text("🔤 **Выбери шрифт для названия:**", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_font_page(0))
+            user_data[chat_id]["state"] = "waiting_font"
+
+    @bot.message_handler(func=lambda message: message.text and message.text.strip().isdigit() and user_data.get(message.chat.id, {}).get("state") == "waiting_start_sec")
+    def handle_start_sec(message):
+        chat_id = message.chat.id
+        start_sec = int(message.text.strip())
+        user_data[chat_id]["start_sec"] = start_sec
+        bot.reply_to(message, f"✅ Начнем с {start_sec} сек. Выбери шрифт:", reply_markup=get_font_page(0))
         user_data[chat_id]["state"] = "waiting_font"
 
     @bot.callback_query_handler(func=lambda call: call.data.startswith('font_'))
@@ -308,20 +341,6 @@ def register_handlers(bot):
         user_data[chat_id]["state"] = "ready_to_render"
         run_render(chat_id)
 
-    @bot.callback_query_handler(func=lambda call: call.data == "effect_8d")
-    def handle_8d(call):
-        chat_id = call.message.chat.id
-        user_data[chat_id]["effect_8d"] = True
-        bot.answer_callback_query(call.id, "🎧 8D включен!")
-        bot.edit_message_text("🎧 **8D включен.** Выбери режим баса:", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_bass_menu(include_8d=True, include_novocal=True))
-
-    @bot.callback_query_handler(func=lambda call: call.data == "effect_novocal")
-    def handle_novocal(call):
-        chat_id = call.message.chat.id
-        user_data[chat_id]["no_vocal"] = True
-        bot.answer_callback_query(call.id, "🎤 Вокал убран!")
-        bot.edit_message_text("🎤 **Вокал убран.** Выбери режим баса:", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_bass_menu(include_8d=True, include_novocal=True))
-
     @bot.callback_query_handler(func=lambda call: call.data == "menu_assembly")
     def assembly_menu(call):
         chat_id = call.message.chat.id
@@ -329,7 +348,7 @@ def register_handlers(bot):
             bot.answer_callback_query(call.id, "Сначала отправь трек!")
             return
         user_data[chat_id]["state"] = "assembly"
-        user_data[chat_id]["asm"] = {"speed": "normal", "timbre": "normal", "font_idx": 0, "effect_8d": False, "no_vocal": False}
+        user_data[chat_id]["asm"] = {"speed": "normal", "timbre": "normal", "font_idx": 0}
         bot.edit_message_text("🛠 **Сборка трека**\nНастрой параметры и нажми 'Запустить':", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_assembly_menu())
 
     @bot.callback_query_handler(func=lambda call: call.data.startswith('asm_'))
@@ -339,12 +358,6 @@ def register_handlers(bot):
         
         if action == "speed":
             bot.edit_message_text("⏱ Выбери скорость:", chat_id=chat_id, message_id=call.message.message_id, reply_markup=get_speed_menu())
-        elif action == "novocal":
-            user_data[chat_id]["asm"]["no_vocal"] = not user_data[chat_id]["asm"].get("no_vocal", False)
-            bot.answer_callback_query(call.id, f"Вокал: {'Выкл' if not user_data[chat_id]['asm']['no_vocal'] else 'Вкл'}")
-        elif action == "8d":
-            user_data[chat_id]["asm"]["effect_8d"] = not user_data[chat_id]["asm"].get("effect_8d", False)
-            bot.answer_callback_query(call.id, f"8D: {'Выкл' if not user_data[chat_id]['asm']['effect_8d'] else 'Вкл'}")
         elif action == "timbre":
             markup = types.InlineKeyboardMarkup(row_width=1)
             markup.add(types.InlineKeyboardButton("Обычный", callback_data="asm_timbre_normal"))
@@ -429,11 +442,10 @@ def register_handlers(bot):
             bass_type = data.get("bass_type", "old")
             volume = data.get("volume", 100)
             timbre = data.get("asm", {}).get("timbre", "normal") if data.get("state") == "assembly" else "normal"
-            effect_8d = data.get("effect_8d", False) or data.get("asm", {}).get("effect_8d", False)
-            no_vocal = data.get("no_vocal", False) or data.get("asm", {}).get("no_vocal", False)
             font_idx = data.get("font_idx", 0) if "font_idx" in data else data.get("asm", {}).get("font_idx", 0)
+            start_sec = data.get("start_sec", 0)
             
-            final_filter = get_processing_filter(mode, bass_type, volume, timbre, effect_8d, no_vocal)
+            final_filter = get_processing_filter(mode, bass_type, volume, timbre, start_sec)
             
             command = [FFMPEG_PATH, '-y', '-i', input_path, '-af', final_filter, '-vn', '-b:a', '320k', output_path]
             subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -487,7 +499,7 @@ def register_handlers(bot):
         if chat_id in user_data and "path" in user_data[chat_id]:
             user_data[chat_id]["state"] = "waiting_bass_type"
             user_data[chat_id]["keep_data"] = True
-            bot.edit_message_text("🔄 **Повторная обработка**\nВыбери новый режим:", chat_id=chat_id, message_id=call.message.message_id, parse_mode='Markdown', reply_markup=get_bass_menu(include_8d=True, include_novocal=True))
+            bot.edit_message_text("🔄 **Повторная обработка**\nВыбери новый режим:", chat_id=chat_id, message_id=call.message.message_id, parse_mode='Markdown', reply_markup=get_bass_menu())
         else:
             bot.answer_callback_query(call.id, "❌ Трек не найден. Отправь новый.")
             bot.edit_message_text("🏠 **Главное меню**", chat_id=chat_id, message_id=call.message.message_id, parse_mode='Markdown', reply_markup=get_main_menu())
